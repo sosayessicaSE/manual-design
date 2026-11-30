@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Manual Design · Gesture playground</title>
+<link rel="stylesheet" href="/src/playground/style.css" />
+</head>
+<body>
+  <header id="bar">
+    <strong>Manual Design</strong><span class="muted">gesture playground</span>
+    <select id="source" title="Input device">
+      <option value="webcam">Webcam (MediaPipe)</option>
+      <option value="leap">Ultraleap (beta, untested)</option>
+    </select>
+    <button id="start">Start camera</button>
+    <button id="calibrate" disabled>Calibrate</button>
+    <span class="sep"></span>
+    <button id="modeFree" class="on">Free play</button>
+    <button id="modeTarget">Precision test: tap</button>
+    <button id="modeDrag">Precision test: drag</button>
+    <span class="sep"></span>
+    <button id="settingsBtn">Tuning</button>
+    <span id="status" class="muted">Mouse works now. Start the camera for hands.</span>
+  </header>
+
+  <main id="board"></main>
+  <div id="ring"><div id="ringFill"></div></div>
+
+  <aside id="preview"><video id="video" muted playsinline></video><canvas id="overlay"></canvas>
+    <div id="hud"></div></aside>
+
+  <aside id="settings" hidden></aside>
+  <section id="results" hidden></section>
+
+  <div id="calib" hidden><div class="card"><h2 id="calibTitle"></h2><p id="calibText"></p><div class="bar"><div id="calibBar"></div></div></div></div>
+
+  <footer id="help">
+    <b>Hover</b> move your hand · <b>Grab</b> pinch thumb + index · <b>Let go</b> open fingers ·
+    <b>Fine adjust</b> hold your other hand open (or Shift) · <b>Scale</b> while grabbing, pinch with the other hand and spread ·
+    <b>Nudge</b> arrow keys = 1px
+  </footer>
+  <script type="module" src="/src/playground/main.ts"></script>
+</body>
+</html>
