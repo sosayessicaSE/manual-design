@@ -1,7 +1,7 @@
 name: CLA
 
 # Asks first-time contributors to sign CLA.md by commenting on their pull request.
-# Signatures are stored in signatures/cla.json on the cla-signatures branch.
+# Signatures are stored in signatures/cla.json on main (the bot commits each new signature).
 on:
   issue_comment:
     types: [created]
@@ -25,5 +25,5 @@ jobs:
         with:
           path-to-signatures: signatures/cla.json
           path-to-document: https://github.com/sosayessicaSE/manual-design/blob/main/CLA.md
-          branch: cla-signatures
+          branch: main
           allowlist: sosayessicaSE,Claude,dependabot[bot],github-actions[bot]
