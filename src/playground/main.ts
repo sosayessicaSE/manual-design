@@ -164,7 +164,8 @@ function drawRing(s: GestureState, visible: boolean) {
 const canvas = $<HTMLCanvasElement>('overlay'); const ctx = canvas.getContext('2d')!;
 const BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12], [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]];
 function drawLandmarks(f: HandFrame) {
-  canvas.width = 480; canvas.height = 270; ctx.clearRect(0, 0, 480, 270);
+  if (canvas.width !== 480) { canvas.width = 480; canvas.height = 270; } // avoid re-allocating every frame
+  ctx.clearRect(0, 0, 480, 270);
   const m = engine.s.margin; ctx.strokeStyle = '#ffffff55'; ctx.setLineDash([4, 4]); ctx.strokeRect(m * 480, m * 270, (1 - 2 * m) * 480, (1 - 2 * m) * 270); ctx.setLineDash([]);
   for (const h of f.hands) {
     ctx.strokeStyle = h.handedness === engine.s.pointerHand ? '#ff8a5c' : '#7fb0ff'; ctx.lineWidth = 2;

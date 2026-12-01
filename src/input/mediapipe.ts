@@ -12,6 +12,7 @@ export class MediaPipeProvider implements InputProvider {
   private raf = 0;
   private stream?: MediaStream;
   private lastVideoTime = -1;
+  private gen = 0;
 
   async start(onFrame: (f: HandFrame) => void) {
     this.stream = await navigator.mediaDevices.getUserMedia({
@@ -27,9 +28,12 @@ export class MediaPipeProvider implements InputProvider {
       minHandDetectionConfidence: 0.6, minHandPresenceConfidence: 0.6, minTrackingConfidence: 0.6,
     });
     this.lm = await make('GPU').catch(() => make('CPU'));
-    const loop = () => {
-      this.raf = requestAnimationFrame(loop);
-      if (!this.lm || this.video.currentTime === this.lastVideoTime) return; // only new camera frames
+    // Process each camera frame exactly once, as soon as it arrives. requestVideoFrameCallback
+    // (Chrome/Edge/Safari) avoids up to one display frame of extra latency versus polling with
+    // requestAnimationFrame, and gives a capture-accurate timestamp for the filters.
+    const v = this.video as HTMLVideoElement & { requestVideoFrameCallback?: (cb: (now: number, meta: { mediaTime: number }) => void) => number };
+    const process = () => {
+      if (!this.lm || this.video.currentTime === this.lastVideoTime) return;
       this.lastVideoTime = this.video.currentTime;
       const t = performance.now();
       const r = this.lm.detectForVideo(this.video, t);
@@ -42,11 +46,18 @@ export class MediaPipeProvider implements InputProvider {
       }));
       onFrame({ t, hands });
     };
-    loop();
+    if (v.requestVideoFrameCallback) {
+      const gen = ++this.gen; // a stop()/start() cycle ends the old callback chain
+      const onVideoFrame = () => { if (!this.lm || gen !== this.gen) return; process(); v.requestVideoFrameCallback!(onVideoFrame); };
+      v.requestVideoFrameCallback(onVideoFrame);
+    } else {
+      const loop = () => { this.raf = requestAnimationFrame(loop); process(); };
+      loop();
+    }
   }
 
   stop() {
-    cancelAnimationFrame(this.raf);
+    cancelAnimationFrame(this.raf); this.gen++;
     this.stream?.getTracks().forEach(t => t.stop());
     this.lm?.close(); this.lm = undefined;
   }
