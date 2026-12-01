@@ -36,7 +36,7 @@ export interface ApiOptions {
   extensionIds?: string[];
   /** Use X-Forwarded-For for the client IP (only behind a trusted proxy). */
   trustProxy?: boolean;
-  /** Public base URL used to build absolute editor links, e.g. https://manual.design. */
+  /** Public base URL used to build absolute editor links, e.g. https://design.example.com. */
   publicUrl?: string;
 }
 
@@ -120,7 +120,7 @@ export function createApi(o: ApiOptions) {
   function normalizeUrl(raw: unknown) {
     const url = String(raw ?? '').trim();
     if (!url) throw new HttpError(400, 'Paste a URL to capture');
-    return /^[a-z][a-z0-9+.-]*:\/\//i.test(url) ? url : 'https://' + url; // "getcultiva.com" -> https://getcultiva.com
+    return /^[a-z][a-z0-9+.-]*:\/\//i.test(url) ? url : 'https://' + url; // "example.com" -> https://example.com
   }
   async function captureUrl(b: any) {
     const width = Math.round(Number(b.width) || 1440), height = Math.round(Number(b.height) || 900);

@@ -69,7 +69,7 @@ server.registerTool('open_in_editor', {
   title: 'Open a website in Manual Design',
   description: 'Capture a live web page (any http/https URL, including localhost dev servers) as an editable copy and open it in the Manual Design editor in the user\'s browser. Or reopen an existing snapshot by name. Afterwards, tell the user to make their changes and let you know, then call get_design_changes.',
   inputSchema: {
-    url: z.string().optional().describe('Page to capture, e.g. https://getcultiva.com'),
+    url: z.string().optional().describe('Page to capture, e.g. https://example.com'),
     snapshot: z.string().optional().describe('Reopen this existing snapshot instead of capturing'),
     width: z.number().int().min(320).max(3840).optional().describe('Viewport width in px (default 1440)'),
     height: z.number().int().min(320).max(4000).optional().describe('Viewport height in px (default 900)'),

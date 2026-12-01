@@ -12,11 +12,11 @@ describe('isPrivateAddress', () => {
 });
 
 describe('NetGuard', () => {
-  const dns: Record<string, string[]> = { 'getcultiva.com': ['76.76.21.21'], 'evil.example': ['76.76.21.21', '10.0.0.5'], 'rebind.example': ['127.0.0.1'] };
+  const dns: Record<string, string[]> = { 'example.com': ['76.76.21.21'], 'evil.example': ['76.76.21.21', '10.0.0.5'], 'rebind.example': ['127.0.0.1'] };
   const guard = new NetGuard({ resolver: async h => { if (!dns[h]) throw new Error('ENOTFOUND'); return dns[h]; } });
 
   it('allows public hosts and data/blob URLs', async () => {
-    expect(await guard.check('https://getcultiva.com/pricing')).toBeNull();
+    expect(await guard.check('https://example.com/pricing')).toBeNull();
     expect(await guard.check('data:image/png;base64,AAA')).toBeNull();
   });
   it('blocks hosts that resolve to any private address', async () => {
@@ -28,8 +28,8 @@ describe('NetGuard', () => {
     expect(await guard.check('http://[::1]/')).toMatch(/private/);
     expect(await guard.check('http://localhost:3000')).toMatch(/local address/);
     expect(await guard.check('http://db.internal')).toMatch(/local/);
-    expect(await guard.check('https://getcultiva.com:8443')).toMatch(/port/);
-    expect(await guard.check('https://u:p@getcultiva.com')).toMatch(/credentials/);
+    expect(await guard.check('https://example.com:8443')).toMatch(/port/);
+    expect(await guard.check('https://u:p@example.com')).toMatch(/credentials/);
     expect(await guard.check('file:///etc/passwd')).toMatch(/not allowed/);
     expect(await guard.check('https://nope.example')).toMatch(/could not be found/);
   });

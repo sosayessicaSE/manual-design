@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { validateSnapshot, validateEdits, toSnapshot } from '../src/capture/format';
 
 const base = () => toSnapshot({ html: '<!doctype html><p data-md-id="1">hi</p>', title: 'T', docWidth: 1440, docHeight: 2000, imageUrls: [],
-  elements: [{ id: 1, parent: null, tag: 'p', x: 0, y: 0, w: 10, h: 10, label: 'hi', display: 'block' }] }, { url: 'https://getcultiva.com/', viewport: { w: 1440, h: 900 }, source: 'extension' });
+  elements: [{ id: 1, parent: null, tag: 'p', x: 0, y: 0, w: 10, h: 10, label: 'hi', display: 'block' }] }, { url: 'https://example.com/', viewport: { w: 1440, h: 900 }, source: 'extension' });
 
 describe('snapshot format', () => {
   it('round-trips a snapshot made with toSnapshot', () => {

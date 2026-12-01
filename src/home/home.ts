@@ -23,7 +23,7 @@ function renderRecent() {
   }
 }
 
-/** Accepts "getcultiva.com", "www.x.com/pricing", or a full URL. Returns null if it can't be a web address. */
+/** Accepts "example.com", "www.x.com/pricing", or a full URL. Returns null if it can't be a web address. */
 export function normalizeUrl(raw: string): string | null {
   let s = raw.trim(); if (!s) return null;
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = 'https://' + s;
@@ -54,7 +54,7 @@ function error(msg: string | null) { $('error').hidden = !msg; $('error').textCo
 form.addEventListener('submit', async e => {
   e.preventDefault(); error(null);
   const url = normalizeUrl(input.value);
-  if (!url) { error('That doesn\'t look like a web address. Try something like getcultiva.com'); input.focus(); return; }
+  if (!url) { error('That doesn\'t look like a web address. Try something like example.com'); input.focus(); return; }
   input.value = url; go.disabled = true; input.disabled = true; progress(true);
   try {
     const width = Number($<HTMLSelectElement>('width').value);
