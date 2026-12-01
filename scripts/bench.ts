@@ -4,6 +4,20 @@
  */
 import { GestureEngine, GestureState } from '../src/gesture/engine';
 import { frame, HandPose, NOISE, NoiseModel, rng } from '../tests/sim';
+import { readFileSync } from 'node:fs';
+import { basename } from 'node:path';
+import { parseRecording } from '../src/input/recording';
+import { analyze } from './analyze';
+
+// `npm run bench -- recording.json` adds a column using the noise measured in your own recording
+const models: Record<string, NoiseModel> = { typical: NOISE.typical, poor: NOISE.poor };
+const fpsOf: Record<string, number[]> = { typical: [30, 60], poor: [30, 60] };
+for (const file of process.argv.slice(2)) {
+  const a = analyze(parseRecording(readFileSync(file, 'utf8')));
+  const name = basename(file, '.json');
+  models[name] = a.noiseModel; fpsOf[name] = [Math.round(a.fps)];
+  console.log(`${name}: measured noise ${JSON.stringify(a.noiseModel)} at ${a.fps.toFixed(0)} fps`);
+}
 
 const W = 1920, H = 1080;
 type Row = Record<string, string | number>;
@@ -17,8 +31,8 @@ function sim(fps: number, noise: NoiseModel, seed = 1) {
   return { e, step, get t() { return t; }, dt };
 }
 
-for (const [nName, noise] of Object.entries({ typical: NOISE.typical, poor: NOISE.poor })) {
-  for (const fps of [30, 60]) {
+for (const [nName, noise] of Object.entries(models)) {
+  for (const fps of fpsOf[nName]) {
     const tag = `${nName} ${fps}fps`;
     // A. hover jitter
     { const s = sim(fps, noise); const xs: GestureState[] = [];

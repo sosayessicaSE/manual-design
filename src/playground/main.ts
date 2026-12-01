@@ -3,6 +3,9 @@ import { computeCalibration, sampleFrame, CalibrationSample } from '../gesture/c
 import { HandFrame, InputProvider } from '../input/types';
 import { MediaPipeProvider } from '../input/mediapipe';
 import { LeapProvider } from '../input/leap';
+import { Recorder, RecordingProvider, parseRecording } from '../input/recording';
+import { Snapper, DEFAULT_SNAP, SnapSettings, SnapResult } from '../editor/snap';
+import { AxisLock, DEFAULT_AXIS_LOCK, AxisLockSettings } from '../editor/axisLock';
 
 type Src = 'hand' | 'mouse';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -17,6 +20,18 @@ function loadSettings(): GestureSettings {
 }
 const saveSettings = () => { try { localStorage.setItem(KEY, JSON.stringify(engine.s)); } catch {} };
 const engine = new GestureEngine(innerWidth, innerHeight, loadSettings());
+
+// ---------- snapping + axis lock settings (persisted)
+const EKEY = 'md.editor.settings.v1';
+const editorSettings: { snap: SnapSettings; lock: AxisLockSettings } = (() => {
+  try { const s = JSON.parse(localStorage.getItem(EKEY) || 'null'); if (s) return { snap: { ...DEFAULT_SNAP, ...s.snap }, lock: { ...DEFAULT_AXIS_LOCK, ...s.lock } }; } catch {}
+  return { snap: { ...DEFAULT_SNAP }, lock: { ...DEFAULT_AXIS_LOCK } };
+})();
+const saveEditor = () => { try { localStorage.setItem(EKEY, JSON.stringify(editorSettings)); } catch {} };
+const snapper = new Snapper(editorSettings.snap);
+const axisLock = new AxisLock(editorSettings.lock);
+let altDown = false, shiftDown = false, handFine = false;
+const fineNow = () => shiftDown || handFine;
 addEventListener('resize', () => engine.resize(innerWidth, innerHeight));
 
 // ---------- board model
@@ -68,7 +83,10 @@ function nextTrial() {
     addBox(Math.round(rand(80, r.width * 0.35)), Math.round(rand(80, r.height - 160)), 80, 60, '#2b6cd9');
   }
 }
-function record(kind: 'target' | 'drag', src: Src, err: number) { results[kind][src].push(err); renderResults(); }
+function record(kind: 'target' | 'drag', src: Src, err: number, extra: Record<string, unknown> = {}) {
+  results[kind][src].push(err); renderResults();
+  recorder?.mark(performance.now(), 'trial', { kind, source: src, err, ...extra });
+}
 function renderResults() {
   if (mode === 'free') return;
   const stats = (a: number[]) => { if (!a.length) return ['–', '–', '–']; const s = [...a].sort((p, q) => p - q); return [s[Math.floor(s.length / 2)].toFixed(1), (a.reduce((p, q) => p + q, 0) / a.length).toFixed(1), s.at(-1)!.toFixed(1)]; };
@@ -83,33 +101,66 @@ function renderResults() {
 // ---------- unified pointer handlers (mouse and hand behave identically)
 function down(cx: number, cy: number, src: Src) {
   const { x, y } = toBoard(cx, cy); moved = false;
-  if (mode === 'target' && target) { record('target', src, Math.hypot(x - target.x, y - target.y)); nextTrial(); return; }
+  if (mode === 'target' && target) { record('target', src, Math.hypot(x - target.x, y - target.y), { target: { x: target.x, y: target.y }, hit: { x, y } }); nextTrial(); return; }
   const b = hit(x, y); selected = b;
   if (!b) return;
   boxes.splice(boxes.indexOf(b), 1); boxes.push(b); board.appendChild(b.el); // bring to front
   const label = document.createElement('div'); label.className = 'coords'; board.appendChild(label);
   grab = { box: b, dx: x - b.x, dy: y - b.y, w0: b.w, h0: b.h, cx: b.x + b.w / 2, cy: b.y + b.h / 2, label, src };
+  const r = board.getBoundingClientRect();
+  snapper.begin(boxes.filter(o => o !== b).map(o => ({ x: o.x, y: o.y, w: o.w, h: o.h })), { x: 0, y: 0, w: r.width, h: r.height });
+  axisLock.begin(b.x, b.y);
   b.el.classList.add('grabbed'); updateLabel();
 }
 function move(cx: number, cy: number) {
   if (!grab) return; const { x, y } = toBoard(cx, cy);
-  grab.box.x = Math.round((x - grab.dx) * 10) / 10; grab.box.y = Math.round((y - grab.dy) * 10) / 10;
-  moved = true; place(grab.box); updateLabel();
+  const b = grab.box;
+  // raw position -> axis lock -> snapping. Alt bypasses both; the drag test measures raw precision.
+  const bypass = altDown || mode === 'drag';
+  const locked = axisLock.apply(x - grab.dx, y - grab.dy, { bypass });
+  const res = snapper.snap({ x: locked.x, y: locked.y, w: b.w, h: b.h }, { fine: fineNow(), bypass });
+  b.x = Math.round(res.rect.x * 10) / 10; b.y = Math.round(res.rect.y * 10) / 10;
+  drawGuides(res, locked.axis);
+  moved = true; place(b); updateLabel();
 }
 function scale(f: number) {
   if (!grab) return; const b = grab.box; const s = Math.max(0.2, Math.min(5, f));
   const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
-  b.w = Math.round(grab.w0 * s); b.h = Math.round(grab.h0 * s); b.x = cx - b.w / 2; b.y = cy - b.h / 2; place(b); updateLabel();
+  const sized = snapper.snapSize(grab.w0 * s, grab.h0 * s, { fine: fineNow(), bypass: altDown });
+  b.w = Math.round(sized.w); b.h = Math.round(sized.h); b.x = cx - b.w / 2; b.y = cy - b.h / 2; place(b); updateLabel();
 }
 function scaleEnd() { if (grab) { grab.w0 = grab.box.w; grab.h0 = grab.box.h; } }
 function up(src: Src) {
   if (!grab) return; const b = grab.box;
-  b.el.classList.remove('grabbed'); grab.label.remove();
+  b.el.classList.remove('grabbed'); grab.label.remove(); snapper.end(); clearGuides();
   b.x = Math.round(b.x); b.y = Math.round(b.y); place(b);
-  if (mode === 'drag' && goal && moved) { record('drag', src, Math.hypot(b.x - goal.x, b.y - goal.y)); grab = null; setTimeout(nextTrial, 350); return; }
+  if (mode === 'drag' && goal && moved) { record('drag', src, Math.hypot(b.x - goal.x, b.y - goal.y), { goal: { x: goal.x, y: goal.y }, placed: { x: b.x, y: b.y } }); grab = null; setTimeout(nextTrial, 350); return; }
   grab = null;
 }
 function updateLabel() { if (!grab) return; const b = grab.box; grab.label.textContent = `x ${Math.round(b.x)}  y ${Math.round(b.y)}  ${b.w}×${b.h}`; Object.assign(grab.label.style, { left: b.x + b.w / 2 + 'px', top: b.y + 'px' }); }
+
+// ---------- alignment guides
+const guideLayer = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+guideLayer.id = 'guides';
+function clearGuides() { guideLayer.innerHTML = ''; }
+function drawGuides(res: SnapResult, lockAxis: 'x' | 'y' | null) {
+  board.appendChild(guideLayer); // keep on top
+  const parts: string[] = [];
+  for (const g of res.guides) {
+    const [x1, y1, x2, y2] = g.axis === 'x' ? [g.pos, g.from - 8, g.pos, g.to + 8] : [g.from - 8, g.pos, g.to + 8, g.pos];
+    parts.push(`<line class="guide ${g.kind}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`);
+  }
+  for (const m of res.gaps) {
+    const [x1, y1, x2, y2] = m.axis === 'x' ? [m.a, m.at, m.b, m.at] : [m.at, m.a, m.at, m.b];
+    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+    parts.push(`<line class="gap" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/><text class="gapLabel" x="${mx}" y="${my - 5}">${Math.round(Math.abs(m.b - m.a))}</text>`);
+  }
+  if (lockAxis && grab) {
+    const b = grab.box; const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    parts.push(lockAxis === 'x' ? `<line class="lock" x1="0" y1="${cy}" x2="9999" y2="${cy}"/>` : `<line class="lock" x1="${cx}" y1="0" x2="${cx}" y2="9999"/>`);
+  }
+  guideLayer.innerHTML = parts.join('');
+}
 
 let hovered: Box | null = null;
 function hover(cx: number, cy: number) {
@@ -128,11 +179,13 @@ board.addEventListener('pointermove', e => {
 });
 board.addEventListener('pointerup', () => { mouse = null; up('mouse'); });
 addEventListener('keydown', e => {
-  if (e.key === 'Shift') engine.forceFine = true;
+  if (e.key === 'Shift') { engine.forceFine = true; shiftDown = true; }
+  if (e.key === 'Alt') { altDown = true; e.preventDefault(); }
   const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
   if (d && selected) { const m = e.shiftKey ? 10 : 1; selected.x += d[0] * m; selected.y += d[1] * m; place(selected); e.preventDefault(); }
 });
-addEventListener('keyup', e => { if (e.key === 'Shift') engine.forceFine = false; });
+addEventListener('keyup', e => { if (e.key === 'Shift') { engine.forceFine = false; shiftDown = false; } if (e.key === 'Alt') altDown = false; });
+addEventListener('blur', () => { altDown = shiftDown = false; engine.forceFine = false; });
 
 // ---------- hands
 let provider: InputProvider | null = null;
@@ -142,8 +195,12 @@ let frames = 0, fpsT = performance.now(), fps = 0;
 function onFrame(f: HandFrame) {
   frames++; if (f.t - fpsT > 1000) { fps = (frames * 1000) / (f.t - fpsT); frames = 0; fpsT = f.t; }
   drawLandmarks(f);
+  recorder?.add(f);
+  if (recorder) $('recordBtn').textContent = `Stop recording (${(recorder.durationMs / 1000).toFixed(0)}s)`;
   if (calib) { stepCalibration(f); return; }
   const s = engine.update(f);
+  handFine = s.fine;
+  if (recorder) for (const ev of s.events) recorder.mark(f.t, ev.type, { x: Math.round(ev.x), y: Math.round(ev.y) });
   for (const ev of s.events) {
     if (ev.type === 'down') down(ev.x, ev.y, 'hand');
     else if (ev.type === 'move') move(ev.x, ev.y);
@@ -174,13 +231,13 @@ function drawLandmarks(f: HandFrame) {
 }
 
 $('start').onclick = async () => {
-  if (provider) { provider.stop(); provider = null; $('start').textContent = 'Start camera'; ring.style.display = 'none'; $('preview').style.display = 'none'; return; }
+  if (provider) { stopRecording(); provider.stop(); provider = null; $('start').textContent = 'Start camera'; $<HTMLButtonElement>('recordBtn').disabled = true; ring.style.display = 'none'; $('preview').style.display = 'none'; return; }
   const src = $<HTMLSelectElement>('source').value;
   status('Starting… (first load downloads the hand model, ~8 MB)');
   try {
     const p = src === 'leap' ? new LeapProvider() : new MediaPipeProvider();
     await p.start(onFrame);
-    provider = p; $('start').textContent = 'Stop'; $<HTMLButtonElement>('calibrate').disabled = false;
+    provider = p; $('start').textContent = 'Stop'; $<HTMLButtonElement>('calibrate').disabled = false; $<HTMLButtonElement>('recordBtn').disabled = false;
     if (p instanceof MediaPipeProvider) { const v = $<HTMLVideoElement>('video'); v.srcObject = p.video.srcObject; v.play(); }
     $('preview').style.display = 'block';
     status(`${p.name} running. Calibrate once for best precision.`);
@@ -222,6 +279,21 @@ const SLIDERS: [string, string, number, number, number, (s: GestureSettings) => 
   ['Fine-adjust factor', '', 0.05, 1, 0.05, s => s.fineFactor, (s, v) => (s.fineFactor = v)],
   ['Camera edge margin', 'Reach the screen edge with less arm movement', 0, 0.3, 0.01, s => s.margin, (s, v) => (s.margin = v)],
 ];
+const EDITOR_SLIDERS: [string, number, number, number, () => number, (v: number) => void][] = [
+  ['Snap distance (px)', 0, 20, 1, () => editorSettings.snap.threshold, v => { editorSettings.snap.threshold = v; editorSettings.snap.release = Math.max(v + 3, Math.round(v * 1.8)); }],
+  ['Grid (px, 0 = off)', 0, 32, 1, () => editorSettings.snap.grid, v => (editorSettings.snap.grid = v)],
+  ['Axis lock breaks after (px)', 8, 80, 1, () => editorSettings.lock.breakAway, v => (editorSettings.lock.breakAway = v)],
+];
+function renderEditorSettings(el: HTMLElement) {
+  const h = document.createElement('div'); h.className = 'row'; h.style.marginTop = '14px'; h.innerHTML = '<b>Snapping</b><span class="muted" style="font-size:11px">hold Alt to place freely</span>'; el.appendChild(h);
+  EDITOR_SLIDERS.forEach(([name, min, max, step, get, set]) => {
+    const l = document.createElement('label');
+    l.innerHTML = `<div class="row"><span>${name}</span><span>${get()}</span></div><input type="range" min="${min}" max="${max}" step="${step}" value="${get()}">`;
+    const input = l.querySelector('input')!;
+    input.oninput = () => { set(+input.value); saveEditor(); l.querySelector('.row span:last-child')!.textContent = input.value; };
+    el.appendChild(l);
+  });
+}
 function renderSettings() {
   const el = $('settings'); el.innerHTML = '<div class="row"><b>Tuning</b><span><button id="swap">Pointer: ' + engine.s.pointerHand + ' hand</button></span></div>';
   SLIDERS.forEach(([name, hint, min, max, step, get, set]) => {
@@ -231,8 +303,9 @@ function renderSettings() {
     input.oninput = () => { const s = engine.s; set(s, +input.value); engine.applySettings(s); saveSettings(); l.querySelector('.row span:last-child')!.textContent = (+input.value).toFixed(step < 0.01 ? 3 : 2); };
     el.appendChild(l);
   });
+  renderEditorSettings(el);
   const reset = document.createElement('button'); reset.textContent = 'Reset to defaults'; reset.style.marginTop = '12px';
-  reset.onclick = () => { engine.applySettings(structuredClone(DEFAULT_SETTINGS)); saveSettings(); renderSettings(); };
+  reset.onclick = () => { engine.applySettings(structuredClone(DEFAULT_SETTINGS)); Object.assign(editorSettings.snap, DEFAULT_SNAP); Object.assign(editorSettings.lock, DEFAULT_AXIS_LOCK); saveSettings(); saveEditor(); renderSettings(); };
   el.appendChild(reset);
   $('swap').onclick = () => { engine.applySettings({ pointerHand: engine.s.pointerHand === 'Right' ? 'Left' : 'Right' }); saveSettings(); renderSettings(); };
 }
@@ -241,5 +314,44 @@ $('modeFree').onclick = () => setMode('free');
 $('modeTarget').onclick = () => setMode('target');
 $('modeDrag').onclick = () => setMode('drag');
 
-renderSettings(); setMode('free');
+// ---------- snap / axis-lock toggles
+function syncToggles() {
+  $('snapBtn').classList.toggle('on', editorSettings.snap.enabled);
+  $('lockBtn').classList.toggle('on', editorSettings.lock.enabled);
+}
+$('snapBtn').onclick = () => { editorSettings.snap.enabled = !editorSettings.snap.enabled; saveEditor(); syncToggles(); };
+$('lockBtn').onclick = () => { editorSettings.lock.enabled = !editorSettings.lock.enabled; saveEditor(); syncToggles(); };
+
+// ---------- record real hand data (landmarks only, no video) / replay a recording
+let recorder: Recorder | null = null;
+function stopRecording() {
+  if (!recorder) return;
+  const rec = recorder.finish(); recorder = null;
+  $('recordBtn').textContent = 'Record'; $('recordBtn').classList.remove('rec');
+  const blob = new Blob([JSON.stringify(rec)], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = `hand-recording-${rec.createdAt.replace(/[:.]/g, '-').slice(0, 19)}.json`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  status(`Saved ${rec.frames.length} frames (${((rec.frames.at(-1)?.t ?? 0) / 1000).toFixed(0)}s). Send the file to Claude, or put it in tests/recordings/.`);
+}
+$('recordBtn').onclick = () => {
+  if (recorder) { stopRecording(); return; }
+  recorder = new Recorder(provider?.name ?? 'unknown', { w: innerWidth, h: innerHeight }, { gesture: engine.s, editor: editorSettings });
+  recorder.mark(performance.now(), 'mode', { mode });
+  $('recordBtn').classList.add('rec');
+  status('Recording hand landmarks (no video). Try the precision tests, then press Stop.');
+};
+$('loadBtn').onclick = () => $<HTMLInputElement>('loadFile').click();
+$<HTMLInputElement>('loadFile').onchange = async e => {
+  const file = (e.target as HTMLInputElement).files?.[0]; if (!file) return;
+  try {
+    const rec = parseRecording(await file.text());
+    stopRecording(); provider?.stop();
+    const p = new RecordingProvider(rec); await p.start(onFrame); provider = p;
+    $('start').textContent = 'Stop'; $('preview').style.display = 'block';
+    status(`Replaying ${file.name}: ${rec.frames.length} frames recorded with ${rec.provider}.`);
+  } catch (err: any) { status('Could not load: ' + (err?.message ?? err)); }
+};
+
+syncToggles(); renderSettings(); setMode('free');
 (window as any).__mdFeed = onFrame; // test hook: feed synthetic HandFrames

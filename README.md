@@ -4,7 +4,7 @@ Edit any website by hand: open it full-screen as an editable copy, then move, re
 scale elements with precise hand gestures (webcam) or the mouse. Claude connects through MCP
 to read the edited layout and turn it into code.
 
-**Status:** step 1 of the MVP, the gesture engine and a playground to tune and measure precision.
+**Status:** the gesture engine, snapping and axis lock, hand-data recording, and a playground to tune and measure precision.
 Next: site capture ("flatten" any URL), the editor, the MCP server and HTML export.
 
 ## Run it
@@ -28,6 +28,7 @@ Open http://localhost:5173 in Chrome or Edge, click **Start camera**, allow the 
 | Fine adjust | Hold your other hand open (or hold Shift): movement is 5x slower |
 | Scale | While grabbing, pinch with the other hand and spread or close the hands |
 | Nudge | Arrow keys move the selected element 1px (Shift = 10px) |
+| Place freely | Hold Alt to ignore snapping and axis lock |
 
 The pointer ring fills as you close a pinch, turns orange while dragging, blue in fine mode,
 and dashed when the drag is paused because your fingers started opening.
@@ -53,12 +54,43 @@ and dashed when the drag is paused because your fingers started opening.
 The precision tests (tap a 12px dot, drag a box into an outline) report median / mean / worst
 error in pixels for hand and mouse side by side, so tuning changes can be measured.
 
+## Snapping and axis lock (`src/editor`)
+
+Most real layout precision comes from snapping, not from steadier hands.
+
+- **Snapping** (`snap.ts`) to other elements' edges and centres, the page edges and centre,
+  equal spacing (centred between neighbours, or repeating an existing gap) and an 8px grid.
+  Pink guides show what it snapped to, with gap sizes. Snaps are *sticky*: once snapped,
+  an element stays until you move clearly past (6px to snap, 11px to let go), so hand jitter
+  never makes it flicker. In fine-adjust mode the snap distance shrinks so you keep control
+  of the last pixels. Two-hand scaling snaps sizes to other elements and the grid.
+- **Axis lock** (`axisLock.ts`): a drag that starts clearly horizontal or vertical is locked to
+  that axis (blue dotted line), so wobble can't knock things out of alignment. Moving
+  28px sideways breaks the lock.
+- Toggle both in the top bar, tune them under Tuning, hold **Alt** to bypass. The drag precision
+  test always runs without them, so it keeps measuring raw hand precision.
+
+## Recording your real hand data
+
+Press **Record** while the camera runs, use the playground (the precision tests are ideal: their
+targets and results are saved too), then **Stop**. A `hand-recording-*.json` file downloads.
+It holds hand landmark coordinates only: no video or images.
+
+```bash
+npm run replay -- hand-recording.json          # your fps, dropouts, noise, precision results
+npm run bench -- hand-recording.json           # benchmark with YOUR camera's noise as a column
+```
+
+Put recordings in `tests/recordings/` and `npm test` replays them automatically as regression
+tests. **Load** replays a recording in the playground, which is handy for reproducing a problem.
+
 ## Input devices (`src/input`)
 
 All trackers implement `InputProvider` and emit the same 21-point `HandFrame`, so the gesture
 engine doesn't care where data comes from.
 
 - `mediapipe.ts`: webcam + MediaPipe Hand Landmarker in the browser (GPU, falls back to CPU).
+- `recording.ts`: record and replay hand data (see above).
 - `leap.ts`: Ultraleap / Leap Motion via the local tracking WebSocket. Written but untested without hardware.
 
 ## Tests
