@@ -7,6 +7,7 @@
  */
 import { chromium, Browser, BrowserContext, Page } from 'playwright-core';
 import { flattenInPage } from './flatten';
+import { freezeViewportUnitsInHtml } from './cssFreeze';
 import { Snapshot, CaptureSource, toSnapshot, LIMITS } from './format';
 import { NetGuard } from './netguard';
 import { EgressProxy, BLOCKED_HEADER } from './egressProxy';
@@ -92,7 +93,11 @@ export async function snapshotPage(page: Page, opts: CaptureOptions = {}): Promi
     // fonts and stylesheets on CDNs without CORS headers would be blocked in the editor
     html = (await inlineStylesheetsAndFonts(html, src => fetcher(src).catch(() => null), Math.min(10_000_000, Math.max(0, LIMITS.maxSnapshotBytes * 0.95 - total)), usedFaces)).html;
   }
+  // the editor frame is as tall as the page: freeze vh/vw to this viewport (values only; see cssFreeze.ts).
+  // Runs after stylesheet inlining so CDN sheets are frozen too.
+  html = freezeViewportUnitsInHtml(html, vp.width, vp.height);
   res.docHeight = contentHeight(res.elements, vp.width, res.docHeight);
+  res.docWidth = Math.min(res.docWidth, vp.width * 2); // off-canvas tracks inflate scrollWidth
   if (html.length > LIMITS.maxSnapshotBytes) throw new Error('This page is too large to capture');
   return toSnapshot(res, { url, viewport: { w: vp.width, h: vp.height }, html, source: opts.source });
 }

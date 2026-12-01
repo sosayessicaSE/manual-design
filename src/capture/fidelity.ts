@@ -95,6 +95,10 @@ export async function freezeMedia(page: Page): Promise<number> {
       // keep the element's own positioning, pin the size it rendered at
       img.setAttribute('style', `${el.getAttribute('style') ?? ''};width:${lw}px!important;height:${lh}px!important;${full ? 'object-fit:fill!important;' : `object-fit:none!important;object-position:${ox}px ${oy}px!important;`}max-width:none!important;max-height:none!important;display:${getComputedStyle(el).display === 'inline' ? 'inline-block' : getComputedStyle(el).display}`);
       img.setAttribute('data-md-frozen', el.tagName.toLowerCase());
+      // tag-specific CSS (video.x {...}) no longer matches an <img>: carry over what affects how it looks
+      const ecs = getComputedStyle(el);
+      for (const p of ['mix-blend-mode', 'filter', 'clip-path', 'mask-image', '-webkit-mask-image', 'border-radius', 'opacity', 'position', 'top', 'left', 'right', 'bottom', 'transform', 'z-index'])
+        { const v = ecs.getPropertyValue(p); if (v && v !== 'none' && v !== 'normal' && v !== 'auto') img.style.setProperty(p, v); }
       el.replaceWith(img);
     });
     // iframes we didn't freeze are invisible trackers/consent frames: drop them
