@@ -226,8 +226,10 @@ export class InteractiveCapture {
     if (!this.context) throw new Error('No capture browser is open');
     const pages = this.context.pages(); const page = pages[pages.length - 1];
     if (!page) throw new Error('The capture browser has no open page');
-    // flattenInPage works on a copy of the DOM, so the signed-in page stays as it is
-    return snapshotPage(page, opts);
+    // flattenInPage works on a copy of the DOM, but freezing videos/canvases swaps them in the live page
+    const snap = await snapshotPage(page, opts);
+    await page.reload().catch(() => {});
+    return snap;
   }
   async close() { await this.context?.close(); this.context = undefined; }
 }
