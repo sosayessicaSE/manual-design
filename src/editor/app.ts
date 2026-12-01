@@ -59,7 +59,11 @@ async function open(name: string) {
   doc.querySelectorAll('a').forEach(a => a.addEventListener('click', e => e.preventDefault()));
   const w = snap.viewport.w;
   iframe.style.width = w + 'px';
-  const h = Math.max(snap.docHeight, snap.viewport.h); // docHeight is the real content height; scrollHeight is inflated by off-canvas tracks
+  // docHeight is the content height measured at capture (scrollHeight is inflated by off-canvas tracks).
+  // Viewport units (vh/svh/dvh) grow once the frame is page-tall, pushing content down a bit, so
+  // measure again in the frame and grow to fit, within reason.
+  iframe.style.height = Math.max(snap.docHeight, snap.viewport.h) + 'px';
+  const h = Math.max(snap.docHeight, snap.viewport.h, Math.min(contentBottom(doc, w), snap.docHeight * 1.3));
   iframe.style.height = h + 'px'; wrap.style.width = w + 'px'; wrap.style.height = h + 'px';
   wrap.style.display = 'block'; $('empty').hidden = true;
   store.reset(saved.edits ?? []);
@@ -68,6 +72,15 @@ async function open(name: string) {
   $<HTMLSelectElement>('snapshots').value = name;
   status(`${snap.title || snap.url}: ${snap.elements.length} elements, captured ${new Date(snap.capturedAt).toLocaleString()}. ${store.size} saved edits.`);
   history.replaceState(null, '', '?capture=' + encodeURIComponent(name));
+}
+function contentBottom(d: Document, w: number) {
+  let bottom = 0;
+  for (const el of Array.from(d.body.querySelectorAll('*'))) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1 || r.height > 30000 || r.left >= w || r.right <= 0) continue;
+    if (r.bottom > bottom && getComputedStyle(el).visibility !== 'hidden') bottom = r.bottom;
+  }
+  return Math.ceil(bottom + (d.defaultView?.scrollY ?? 0));
 }
 function fit() {
   if (!snap) return;

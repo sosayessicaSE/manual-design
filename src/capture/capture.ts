@@ -10,7 +10,7 @@ import { flattenInPage } from './flatten';
 import { Snapshot, CaptureSource, toSnapshot, LIMITS } from './format';
 import { NetGuard } from './netguard';
 import { EgressProxy, BLOCKED_HEADER } from './egressProxy';
-import { absolutizeMedia, settleAnimations, freezeMedia, inlineStylesheetsAndFonts, contentHeight, Fetcher } from './fidelity';
+import { absolutizeMedia, settleAnimations, freezeMedia, inlineStylesheetsAndFonts, contentHeight, Fetcher, loadedFontFaces, toUsedFaces } from './fidelity';
 import path from 'node:path';
 
 export type { Snapshot } from './format';
@@ -70,6 +70,7 @@ export async function snapshotPage(page: Page, opts: CaptureOptions = {}): Promi
     if (!r.ok()) return null;
     return { type: r.headers()['content-type']?.split(';')[0] ?? '', body: await r.body() };
   };
+  const usedFaces = toUsedFaces(await page.evaluate(loadedFontFaces).catch(() => []));
   // videos, WebGL canvases and iframes come out blank in static HTML: freeze what they show
   await freezeMedia(page).catch(() => 0);
   await page.evaluate(absolutizeMedia);
@@ -89,7 +90,7 @@ export async function snapshotPage(page: Page, opts: CaptureOptions = {}): Promi
       } catch { /* keep the absolute URL */ }
     }));
     // fonts and stylesheets on CDNs without CORS headers would be blocked in the editor
-    html = (await inlineStylesheetsAndFonts(html, src => fetcher(src).catch(() => null), Math.max(0, LIMITS.maxSnapshotBytes * 0.95 - total))).html;
+    html = (await inlineStylesheetsAndFonts(html, src => fetcher(src).catch(() => null), Math.min(10_000_000, Math.max(0, LIMITS.maxSnapshotBytes * 0.95 - total)), usedFaces)).html;
   }
   res.docHeight = contentHeight(res.elements, vp.width, res.docHeight);
   if (html.length > LIMITS.maxSnapshotBytes) throw new Error('This page is too large to capture');

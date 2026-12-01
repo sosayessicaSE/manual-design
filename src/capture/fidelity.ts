@@ -59,9 +59,16 @@ export async function freezeMedia(page: Page): Promise<number> {
     for (let i = 0; i < count; i++) {
       const loc = page.locator(`[data-md-shot="${i}"]`);
       try {
-        await loc.evaluate(e => e.setAttribute('data-md-shot-now', ''));
-        const png = await loc.screenshot({ omitBackground: true, timeout: 5000, animations: 'allow' });
-        if (png.length < 3_000_000) shots[i] = 'data:image/png;base64,' + png.toString('base64');
+        // clip to the part of the element inside the page's width (heroes are often wider than the viewport)
+        const box = await loc.evaluate(e => {
+          e.setAttribute('data-md-shot-now', '');
+          const r = e.getBoundingClientRect(), vw = document.documentElement.clientWidth;
+          const x0 = Math.max(0, r.left + scrollX), x1 = Math.min(vw, r.right + scrollX), y0 = Math.max(0, r.top + scrollY);
+          return { x: x0, y: y0, w: x1 - x0, h: Math.min(r.bottom + scrollY - y0, 4000), ox: x0 - (r.left + scrollX), oy: y0 - (r.top + scrollY) };
+        });
+        if (box.w < 8 || box.h < 8) continue;
+        const png = await page.screenshot({ fullPage: true, omitBackground: true, timeout: 8000, animations: 'allow', clip: { x: box.x, y: box.y, width: box.w, height: box.h } });
+        if (png.length < 3_000_000) shots[i] = JSON.stringify({ src: 'data:image/png;base64,' + png.toString('base64'), ox: box.ox, oy: box.oy });
       } catch { /* leave the element as it is */ }
       finally { await loc.evaluate(e => e.removeAttribute('data-md-shot-now')).catch(() => {}); }
     }
@@ -71,20 +78,49 @@ export async function freezeMedia(page: Page): Promise<number> {
   }
   await page.evaluate((shots: Record<string, string>) => {
     document.querySelectorAll('[data-md-shot]').forEach(el => {
-      const src = shots[el.getAttribute('data-md-shot')!]; el.removeAttribute('data-md-shot');
-      if (!src) return;
+      const raw = shots[el.getAttribute('data-md-shot')!]; el.removeAttribute('data-md-shot');
+      if (!raw) return;
+      const { src, ox, oy } = JSON.parse(raw) as { src: string; ox: number; oy: number };
       const r = el.getBoundingClientRect();
       const img = document.createElement('img');
       img.src = src; img.alt = el.getAttribute('aria-label') ?? el.getAttribute('title') ?? '';
       if (el.id) img.id = el.id;
       const cls = el.getAttribute('class'); if (cls) img.setAttribute('class', cls);
       // keep the element's own positioning, pin the size it rendered at
-      img.setAttribute('style', `${el.getAttribute('style') ?? ''};width:${r.width}px!important;height:${r.height}px!important;object-fit:fill!important;max-width:none!important;max-height:none!important;display:${getComputedStyle(el).display === 'inline' ? 'inline-block' : getComputedStyle(el).display}`);
+      img.setAttribute('style', `${el.getAttribute('style') ?? ''};width:${r.width}px!important;height:${r.height}px!important;object-fit:none!important;object-position:${ox}px ${oy}px!important;max-width:none!important;max-height:none!important;display:${getComputedStyle(el).display === 'inline' ? 'inline-block' : getComputedStyle(el).display}`);
       img.setAttribute('data-md-frozen', el.tagName.toLowerCase());
       el.replaceWith(img);
     });
+    // iframes we didn't freeze are invisible trackers/consent frames: drop them
+    document.querySelectorAll('iframe').forEach(f => { const r = f.getBoundingClientRect(); if (r.width < 24 || r.height < 24 || getComputedStyle(f).visibility === 'hidden') f.remove(); });
   }, shots);
   return Object.keys(shots).length;
+}
+
+/** family (lowercase) -> set of "weight style" the page actually loaded. */
+export type UsedFaces = Map<string, Set<string>>;
+
+function faceMatches(face: string, weight: string, style: string) {
+  const [fw, fs] = face.split(' ');
+  const w = Number(fw) || (fw === 'bold' ? 700 : 400);
+  const range = weight.split(/\s+/).map(v => Number(v) || (v === 'bold' ? 700 : 400));
+  const okW = range.length > 1 ? w >= range[0] && w <= range[1] : w === range[0];
+  const okS = (fs === 'normal') === (style === 'normal');
+  return okW && okS;
+}
+
+/** In-page: the font faces the page actually loaded, as [family, "weight style"] pairs. */
+export function loadedFontFaces(): [string, string][] {
+  const out: [string, string][] = [];
+  (document as any).fonts?.forEach((f: any) => { if (f.status === 'loaded') out.push([f.family.replace(/^["']|["']$/g, '').toLowerCase(), `${f.weight} ${f.style}`]); });
+  return out;
+}
+
+export function toUsedFaces(pairs: [string, string][]): UsedFaces | undefined {
+  if (!pairs.length) return undefined;
+  const m: UsedFaces = new Map();
+  for (const [fam, face] of pairs) { if (!m.has(fam)) m.set(fam, new Set()); m.get(fam)!.add(face); }
+  return m;
 }
 
 export type Fetcher = (url: string) => Promise<{ type: string; body: Buffer } | null>;
@@ -101,7 +137,7 @@ const absCss = (css: string, base: string) => css.replace(/url\(\s*(['"]?)([^'")
  * <link>s) with inline <style>, then inline every font referenced by @font-face as a data URL.
  * Stays within `budget` bytes of added data; anything past it keeps its absolute URL.
  */
-export async function inlineStylesheetsAndFonts(html: string, fetch: Fetcher, budget = 8_000_000): Promise<{ html: string; sheets: number; fonts: number }> {
+export async function inlineStylesheetsAndFonts(html: string, fetch: Fetcher, budget = 8_000_000, usedFaces?: UsedFaces): Promise<{ html: string; sheets: number; fonts: number }> {
   let sheets = 0, fonts = 0, used = 0;
   // 1. cross-origin stylesheets
   const links = [...html.matchAll(/<link\b[^>]*>/gi)].map(m => m[0]).filter(t => /\brel=["']?[^"'>]*stylesheet/i.test(t));
@@ -115,21 +151,36 @@ export async function inlineStylesheetsAndFonts(html: string, fetch: Fetcher, bu
     html = html.split(tag).join(`<style${media ? ` media="${media}"` : ''} data-md-from="${href}">${css}</style>`);
     sheets++;
   }));
-  // 2. fonts in @font-face rules
-  const urls = new Set<string>();
-  for (const block of html.match(/@font-face\s*\{[^}]*\}/gi) ?? []) {
-    for (const m of block.matchAll(/url\(\s*["']?(https?:[^"')]+)["']?\s*\)/gi)) urls.add(m[1]);
-  }
-  await Promise.all([...urls].slice(0, 80).map(async url => {
-    const r = await fetch(decodeAttr(url)).catch(() => null);
-    if (!r || r.body.length > 1_500_000 || (used += r.body.length * 1.37) > budget) return;
-    const ext = url.split(/[?#]/)[0].split('.').pop()!.toLowerCase();
-    const type = FONT_TYPES[ext] ?? (/font|octet-stream/.test(r.type) ? (r.type.includes('font') ? r.type : 'font/woff2') : '');
-    if (!type) return;
-    const data = `data:${type};base64,${r.body.toString('base64')}`;
-    html = html.split(`url("${url}")`).join(`url("${data}")`).split(`url(${url})`).join(`url("${data}")`).split(`url('${url}')`).join(`url("${data}")`);
+  // 2. fonts: per @font-face rule inline ONE file (woff2 preferred), only for faces the page used
+  const blocks = [...new Set(html.match(/@font-face\s*\{[^}]*\}/gi) ?? [])];
+  const norm = (f: string) => f.trim().replace(/^["']|["']$/g, '').toLowerCase();
+  const wanted = blocks.map(block => {
+    const family = norm(block.match(/font-family\s*:\s*([^;}]+)/i)?.[1] ?? '');
+    if (usedFaces && !usedFaces.has(family)) return null;
+    const weight = block.match(/font-weight\s*:\s*([^;}]+)/i)?.[1]?.trim() ?? '400';
+    const style = (block.match(/font-style\s*:\s*([^;}]+)/i)?.[1]?.trim() ?? 'normal').split(/\s/)[0];
+    const faces = usedFaces?.get(family);
+    if (faces && faces.size && ![...faces].some(f => faceMatches(f, weight, style))) return null;
+    const srcs = [...block.matchAll(/url\(\s*["']?(https?:[^"')]+)["']?\s*\)/gi)].map(m => m[1]);
+    const pick = srcs.find(u => /\.woff2(\?|#|$)/i.test(u)) ?? srcs.find(u => /\.woff(\?|#|$)/i.test(u)) ?? srcs[0];
+    return pick ? { block, pick } : null;
+  }).filter(Boolean) as { block: string; pick: string }[];
+  // used faces first in page order; the budget decides where to stop
+  for (const { block, pick } of wanted.slice(0, 250)) {
+    const r = await fetch(decodeAttr(pick)).catch(() => null);
+    if (!r || r.body.length > 1_500_000) continue;
+    if (used + r.body.length * 1.37 > budget) continue;
+    const ext = pick.split(/[?#]/)[0].split('.').pop()!.toLowerCase();
+    const type = FONT_TYPES[ext] ?? (r.type.includes('font') ? r.type : /octet-stream/.test(r.type) ? 'font/woff2' : '');
+    if (!type) continue;
+    used += r.body.length * 1.37;
+    const fmt = { 'font/woff2': 'woff2', 'font/woff': 'woff', 'font/ttf': 'truetype', 'font/otf': 'opentype' }[type] ?? '';
+    const data = `url("data:${type};base64,${r.body.toString('base64')}")${fmt ? ` format("${fmt}")` : ''}`;
+    // replace the whole src list so the browser can't pick a (blocked) http fallback first
+    const rebuilt = block.replace(/src\s*:[^;}]*(;|(?=\}))/i, `src:${data}$1`);
+    html = html.split(block).join(rebuilt);
     fonts++;
-  }));
+  }
   return { html, sheets, fonts };
 }
 
