@@ -211,7 +211,7 @@ it was just before your fingers opened, so releasing never nudges it.
 - Leave snapping on: it does most of the precise alignment for you.
 - Mix freely: grab with your hand, nudge with the arrow keys.
 
-**Practise first:** the gesture playground at http://localhost:5173/playground.html has a free-play mode and
+**Practise first:** the gesture playground ([online](https://manual-design-steel.vercel.app/playground.html), or http://localhost:5173/playground.html when running locally) has a free-play mode and
 two precision tests (tap a small dot, drag a box into an outline) that report your error in pixels for hand
 and mouse side by side. **Tuning** there lets you change the pointer hand and the sensitivity.
 **Record** saves your hand movements (landmark coordinates only, no video) so problems can be reproduced; see
