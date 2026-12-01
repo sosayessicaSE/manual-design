@@ -26,3 +26,15 @@ describe('snapshot format', () => {
     expect(() => validateEdits({ edits: [{}] })).toThrow();
   });
 });
+
+import { faceMatches } from '../src/capture/fidelity';
+describe('font face matching', () => {
+  it('matches static and variable fonts by weight range and style', () => {
+    expect(faceMatches('400 normal', '400', 'normal')).toBe(true);
+    expect(faceMatches('700 normal', '400', 'normal')).toBe(false);
+    expect(faceMatches('1 1000 normal', '100 900', 'normal')).toBe(true); // Stripe's Sohne
+    expect(faceMatches('1 1000 normal', '400', 'normal')).toBe(true);
+    expect(faceMatches('400 italic', '400', 'normal')).toBe(false);
+    expect(faceMatches('400 italic', '300 700', 'italic')).toBe(true);
+  });
+});

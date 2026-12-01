@@ -62,8 +62,15 @@ async function open(name: string) {
   // docHeight is the content height measured at capture (scrollHeight is inflated by off-canvas tracks).
   // Viewport units (vh/svh/dvh) grow once the frame is page-tall, pushing content down a bit, so
   // measure again in the frame and grow to fit, within reason.
-  iframe.style.height = Math.max(snap.docHeight, snap.viewport.h) + 'px';
-  const h = Math.max(snap.docHeight, snap.viewport.h, Math.min(contentBottom(doc, w), snap.docHeight * 1.3));
+  // (measure only once the frame is shown: inside display:none every rect is 0)
+  wrap.style.display = 'block';
+  let h = Math.max(snap.docHeight, snap.viewport.h);
+  for (let pass = 0; pass < 3; pass++) { // growing the frame can grow vh-sized content again
+    iframe.style.height = h + 'px';
+    const next = Math.max(h, Math.min(contentBottom(doc, w), snap.docHeight * 1.3));
+    if (next <= h + 1) break;
+    h = next;
+  }
   iframe.style.height = h + 'px'; wrap.style.width = w + 'px'; wrap.style.height = h + 'px';
   wrap.style.display = 'block'; $('empty').hidden = true;
   store.reset(saved.edits ?? []);

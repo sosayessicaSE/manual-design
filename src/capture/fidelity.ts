@@ -42,7 +42,8 @@ export async function freezeMedia(page: Page): Promise<number> {
     const els = Array.from(document.querySelectorAll('video, canvas, iframe')) as HTMLElement[];
     let n = 0;
     for (const el of els) {
-      const r = el.getBoundingClientRect(); const cs = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
       if (r.width < 24 || r.height < 24 || r.width * r.height > 4096 * 4096 || cs.visibility === 'hidden' || cs.display === 'none' || Number(cs.opacity) === 0) continue;
       if (r.right + scrollX < 0 || r.left + scrollX > vw + 50 || r.top + scrollY > 40000) continue; // off-canvas carousels etc.
       if (el.closest('[data-md-shot]')) continue;
@@ -59,35 +60,40 @@ export async function freezeMedia(page: Page): Promise<number> {
     for (let i = 0; i < count; i++) {
       const loc = page.locator(`[data-md-shot="${i}"]`);
       try {
-        // clip to the part of the element inside the page's width (heroes are often wider than the viewport)
+        // bring it into view and clip to the visible part. No fullPage screenshots: those resize the
+        // viewport, which resets scroll-triggered sections and clears WebGL canvases.
         const box = await loc.evaluate(e => {
           e.setAttribute('data-md-shot-now', '');
-          const r = e.getBoundingClientRect(), vw = document.documentElement.clientWidth;
-          const x0 = Math.max(0, r.left + scrollX), x1 = Math.min(vw, r.right + scrollX), y0 = Math.max(0, r.top + scrollY);
-          return { x: x0, y: y0, w: x1 - x0, h: Math.min(r.bottom + scrollY - y0, 4000), ox: x0 - (r.left + scrollX), oy: y0 - (r.top + scrollY) };
+          e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' as ScrollBehavior });
+          const r = e.getBoundingClientRect(), vw = document.documentElement.clientWidth, vh = innerHeight;
+          const x0 = Math.max(0, r.left), x1 = Math.min(vw, r.right), y0 = Math.max(0, r.top), y1 = Math.min(vh, r.bottom);
+          return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, ox: x0 - r.left, oy: y0 - r.top, full: x0 === r.left && y0 === r.top && x1 === r.right && y1 === r.bottom };
         });
         if (box.w < 8 || box.h < 8) continue;
-        const png = await page.screenshot({ fullPage: true, omitBackground: true, timeout: 8000, animations: 'allow', clip: { x: box.x, y: box.y, width: box.w, height: box.h } });
-        if (png.length < 3_000_000) shots[i] = JSON.stringify({ src: 'data:image/png;base64,' + png.toString('base64'), ox: box.ox, oy: box.oy });
+        await page.waitForTimeout(60);
+        const png = await page.screenshot({ omitBackground: true, timeout: 8000, animations: 'allow', clip: { x: box.x, y: box.y, width: box.w, height: box.h } });
+        if (png.length < 3_000_000) shots[i] = JSON.stringify({ src: 'data:image/png;base64,' + png.toString('base64'), ox: box.ox, oy: box.oy, full: box.full });
       } catch { /* leave the element as it is */ }
       finally { await loc.evaluate(e => e.removeAttribute('data-md-shot-now')).catch(() => {}); }
     }
   } finally {
-    await page.evaluate(() => document.documentElement.classList.remove('md-shooting')).catch(() => {});
+    await page.evaluate(() => { document.documentElement.classList.remove('md-shooting'); scrollTo(0, 0); }).catch(() => {});
     await style.evaluate(s => (s as Element).remove()).catch(() => {});
   }
   await page.evaluate((shots: Record<string, string>) => {
     document.querySelectorAll('[data-md-shot]').forEach(el => {
       const raw = shots[el.getAttribute('data-md-shot')!]; el.removeAttribute('data-md-shot');
       if (!raw) return;
-      const { src, ox, oy } = JSON.parse(raw) as { src: string; ox: number; oy: number };
+      const { src, ox, oy, full } = JSON.parse(raw) as { src: string; ox: number; oy: number; full: boolean };
+      // layout size, not the on-screen rect: an ancestor transform (scale) would otherwise apply twice
       const r = el.getBoundingClientRect();
+      const lw = (el as HTMLElement).offsetWidth || r.width, lh = (el as HTMLElement).offsetHeight || r.height;
       const img = document.createElement('img');
       img.src = src; img.alt = el.getAttribute('aria-label') ?? el.getAttribute('title') ?? '';
       if (el.id) img.id = el.id;
       const cls = el.getAttribute('class'); if (cls) img.setAttribute('class', cls);
       // keep the element's own positioning, pin the size it rendered at
-      img.setAttribute('style', `${el.getAttribute('style') ?? ''};width:${r.width}px!important;height:${r.height}px!important;object-fit:none!important;object-position:${ox}px ${oy}px!important;max-width:none!important;max-height:none!important;display:${getComputedStyle(el).display === 'inline' ? 'inline-block' : getComputedStyle(el).display}`);
+      img.setAttribute('style', `${el.getAttribute('style') ?? ''};width:${lw}px!important;height:${lh}px!important;${full ? 'object-fit:fill!important;' : `object-fit:none!important;object-position:${ox}px ${oy}px!important;`}max-width:none!important;max-height:none!important;display:${getComputedStyle(el).display === 'inline' ? 'inline-block' : getComputedStyle(el).display}`);
       img.setAttribute('data-md-frozen', el.tagName.toLowerCase());
       el.replaceWith(img);
     });
@@ -100,11 +106,16 @@ export async function freezeMedia(page: Page): Promise<number> {
 /** family (lowercase) -> set of "weight style" the page actually loaded. */
 export type UsedFaces = Map<string, Set<string>>;
 
-function faceMatches(face: string, weight: string, style: string) {
-  const [fw, fs] = face.split(' ');
-  const w = Number(fw) || (fw === 'bold' ? 700 : 400);
-  const range = weight.split(/\s+/).map(v => Number(v) || (v === 'bold' ? 700 : 400));
-  const okW = range.length > 1 ? w >= range[0] && w <= range[1] : w === range[0];
+const weightRange = (v: string): [number, number] => {
+  const n = v.trim().split(/\s+/).map(t => Number(t) || (t === 'bold' ? 700 : 400));
+  return [n[0], n[n.length - 1]];
+};
+/** face is FontFace "weight style" from the page ("400 normal", or "1 1000 normal" for variable fonts). */
+export function faceMatches(face: string, weight: string, style: string) {
+  const parts = face.trim().split(/\s+/);
+  const fs = parts.pop()!;
+  const [a0, a1] = weightRange(parts.join(' ') || '400'), [b0, b1] = weightRange(weight);
+  const okW = a0 <= b1 && b0 <= a1; // ranges overlap
   const okS = (fs === 'normal') === (style === 'normal');
   return okW && okS;
 }
