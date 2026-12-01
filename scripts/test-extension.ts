@@ -27,7 +27,10 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const site = http.createServer((req, res) => {
   const url = new URL(req.url!, 'http://x');
   if (url.pathname === '/cdn.css') { // cross-origin stylesheet without CORS headers, like Stripe's CDN
-    res.setHeader('content-type', 'text/css'); return res.end('#cdnhero{min-height:min(30svh,9999px);background:url(cdn-bg.png)}');
+    res.setHeader('content-type', 'text/css'); return res.end('@font-face{font-family:CdnFont;src:url(cdn-font.woff2) format("woff2")}#cdnhero{font-family:CdnFont;min-height:min(30svh,9999px);background:url(cdn-bg.png)}');
+  }
+  if (url.pathname === '/cdn-font.woff2') { // fonts load with CORS for the page's origin only
+    res.setHeader('access-control-allow-origin', SITE); res.setHeader('content-type', 'font/woff2'); return res.end(Buffer.from('wOF2fakefontdata'));
   }
   if (url.pathname === '/private.png') {
     if (!/session=ok/.test(req.headers.cookie ?? '')) { res.statusCode = 403; return res.end('sign in'); }
@@ -102,6 +105,7 @@ try {
       bannerTop: d.getElementById('banner')!.getBoundingClientRect().top,
       vid: d.getElementById('vid')?.getAttribute('src'), poster: d.getElementById('vid')?.getAttribute('poster'),
       cdnHero: d.getElementById('cdnhero')!.getBoundingClientRect().height, cdnInlined: !!d.querySelector('style[data-md-href$="/cdn.css"]'), cdnBg: d.querySelector('style[data-md-href$="/cdn.css"]')?.textContent?.includes('/cdn-bg.png")'),
+      cdnFont: /url\("data:font\/woff2;base64,/.test(d.querySelector('style[data-md-href$="/cdn.css"]')?.textContent ?? ''),
       tracker: !!d.getElementById('tracker'), pin: !!d.querySelector('style[data-md-pin]'),
       bodyFont: getComputedStyle(d.body).fontSize + ' ' + getComputedStyle(d.body).fontFamily,
       bodyFontUnpinned: (() => { d.querySelector('style[data-md-pin]')!.setAttribute('media', 'not all'); const v = getComputedStyle(d.body).fontSize; d.querySelector('style[data-md-pin]')!.removeAttribute('media'); return v; })(),
@@ -113,6 +117,7 @@ try {
   check(Math.abs(info.bannerTop - (live.ch - 30)) < 1, `fixed bottom banner stays where it was on screen (top ${info.bannerTop})`);
   check(info.vid === SITE + '/media/promo.mp4' && info.poster === SITE + '/media/poster.webp', 'video src and poster are absolute');
   check(info.cdnInlined && !!info.cdnBg && Math.abs(info.cdnHero - Math.round(live.ch * 0.3)) < 1, `cross-site stylesheet is copied and its svh frozen (${info.cdnHero}px)`);
+  check(info.cdnFont, 'web font from a CDN (CORS only for the site) is embedded in the copy');
   check(!info.tracker, 'invisible tracking iframes are dropped');
   check(info.pin && info.bodyFont === live.font && info.bodyFontUnpinned !== '15px', `site's @layer body font survives in the extension editor (${info.bodyFont}; live ${live.font}; without the pin: ${info.bodyFontUnpinned})`);
   check(info.input === 'live value', 'typed input value is frozen into the copy');

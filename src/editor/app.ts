@@ -18,7 +18,7 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const stage = $('stage'), wrap = $('frameWrap'), iframe = $<HTMLIFrameElement>('page'), ov = $('ov');
 const hoverBox = $('hoverBox'), selBox = $('selBox'), tag = $('tag'), guides = $('guides') as unknown as SVGSVGElement;
 const ring = $('ring'), ringFill = $('ringFill');
-const status = (s: string) => ($('status').textContent = s);
+const status = (s: string) => { const el = $('status'); el.textContent = s; el.title = s; };
 
 // ---------- settings (shared with the playground, so calibration carries over)
 const KEY = 'md.gesture.settings.v1', EKEY = 'md.editor.settings.v1';

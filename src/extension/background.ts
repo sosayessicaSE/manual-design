@@ -8,9 +8,9 @@ import { flattenInPage } from '../capture/flatten';
 import type { Snapshot } from '../capture/capture';
 import { fetchImagesInPage, prepareInPage, removeToastInPage, restoreScrollInPage, toastInPage } from './inPage';
 import { idbPut, snapshotName } from './db';
-import { freezeViewportUnitsInHtml, inlineStylesheetLinks } from '../capture/cssFreeze';
+import { fontFaceUrls, freezeViewportUnitsInHtml, inlineStylesheetLinks, replaceCssUrls } from '../capture/cssFreeze';
 
-const MAX_IMAGES = 300;
+const MAX_IMAGES = 300, MAX_FONTS = 40, MAX_FONT_BYTES = 12_000_000;
 
 async function run<A extends unknown[], R>(tabId: number, func: (...args: A) => R | Promise<R>, ...args: A): Promise<R> {
   const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: func as any, args: args as any });
@@ -78,7 +78,13 @@ export async function captureTab(tab: chrome.tabs.Tab, opts: { openEditor?: bool
     const css = await inlineStylesheetLinks(res.html, async u => {
       const r = await fetch(u, { credentials: 'omit', signal: AbortSignal.timeout(10000) }); return r.ok ? r.text() : null;
     });
-    const html = freezeViewportUnitsInHtml(inlineImages(css.html, images), view.w, view.h);
+    // web fonts: the copy is opened from the extension, which a font CDN's CORS rules don't allow,
+    // so read them from inside the page (where they already loaded) and embed them
+    const fontUrls = fontFaceUrls(css.html).slice(0, MAX_FONTS);
+    const fonts = await run(tabId, fetchImagesInPage, fontUrls, 'font' as const).catch(() => ({} as Record<string, string>));
+    let fontBytes = 0;
+    for (const [u, d] of Object.entries(fonts)) { fontBytes += d.length; if (fontBytes > MAX_FONT_BYTES) delete fonts[u]; }
+    const html = freezeViewportUnitsInHtml(replaceCssUrls(inlineImages(css.html, images), fonts), view.w, view.h);
     const capturedAt = new Date().toISOString();
     const url = tab.url!;
     const snap: Snapshot & { source: 'extension' } = {

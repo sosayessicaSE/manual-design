@@ -53,7 +53,7 @@ Then on any page click the Manual Design toolbar button, right-click → **Desig
 - **Export HTML** and **Export edits** work offline, straight from the extension.
 - Known limits: WebGL canvases (3D/animated heroes) usually come out blank, and canvases drawn from other sites' images can't be copied.
 - Browser pages (`chrome://`, the Web Store) can't be captured. For `file://` pages, turn on "Allow access to file URLs" for the extension.
-- `npm run test:extension` builds it and runs 27 checks in a real Chromium (signed-in fixture page, live page untouched, layout width, viewport units, fixed banners, fonts, inline drag, IndexedDB edits, Save upload).
+- `npm run test:extension` builds it and runs 29 checks in a real Chromium (signed-in fixture page, live page untouched, layout width, viewport units, fixed banners, fonts, inline drag, IndexedDB edits, Save upload).
 
 ## Gestures
 

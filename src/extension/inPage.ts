@@ -22,10 +22,10 @@ export function restoreScrollInPage(x: number, y: number): void {
 }
 
 /**
- * Read images as data URLs from inside the page, so images that need the user's sign-in
+ * Read images (or web fonts) as data URLs from inside the page, so images that need the user's sign-in
  * (cookies) still show in the editor. Cross-origin images without CORS are skipped here.
  */
-export async function fetchImagesInPage(urls: string[]): Promise<Record<string, string>> {
+export async function fetchImagesInPage(urls: string[], kind: 'image' | 'font' = 'image'): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   await Promise.all(urls.map(async u => {
     try {
@@ -35,7 +35,9 @@ export async function fetchImagesInPage(urls: string[]): Promise<Record<string, 
       clearTimeout(t);
       if (!r.ok) return;
       const b = await r.blob();
-      if (!b.type.startsWith('image/') || b.size > 3_000_000) return;
+      // fonts load with CORS for the page's origin, so the page can read them even from a CDN
+      const okType = kind === 'image' ? b.type.startsWith('image/') : /font|octet-stream|woff|ttf|otf/.test(b.type) || /\.(woff2?|ttf|otf)(\?|#|$)/i.test(u);
+      if (!okType || b.size > 3_000_000) return;
       out[u] = await new Promise<string>((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result as string); fr.onerror = () => rej(fr.error); fr.readAsDataURL(b); });
     } catch { /* keep the absolute URL */ }
   }));
