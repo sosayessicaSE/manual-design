@@ -11,6 +11,7 @@
     "bench": "tsx scripts/bench.ts",
     "replay": "tsx scripts/replay.ts",
     "capture": "tsx scripts/capture.ts",
+    "mcp": "tsx src/mcp/server.ts",
     "build:extension": "vite build -c vite.extension.config.ts",
     "test:extension": "npm run build:extension && tsx scripts/test-extension.ts"
   },
@@ -27,7 +28,9 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@mediapipe/tasks-vision": "^1.2.3"
+    "@mediapipe/tasks-vision": "^1.2.3",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
   },
   "type": "module"
 }

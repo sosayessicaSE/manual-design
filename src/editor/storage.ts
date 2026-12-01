@@ -8,14 +8,14 @@ import type { Snapshot } from '../capture/capture';
 import type { Edit } from './edits';
 import { idbGet, idbList, idbPut } from '../extension/db';
 
-export interface EditsDoc { snapshot: string; url?: string; updatedAt?: string; edits: Array<Edit & Record<string, unknown>> }
+export interface EditsDoc { snapshot: string; url?: string; updatedAt?: string; source?: string; edits: Array<Edit & Record<string, unknown>> }
 export interface SnapshotListItem { name: string; title?: string; capturedAt?: string }
 
 export interface SnapshotStore {
   readonly kind: 'server' | 'local';
   list(): Promise<SnapshotListItem[]>;
   get(name: string): Promise<Snapshot>;
-  getEdits(name: string): Promise<{ edits: Edit[] }>;
+  getEdits(name: string): Promise<{ edits: Edit[]; updatedAt?: string; source?: string }>;
   putEdits(name: string, doc: EditsDoc): Promise<void>;
 }
 
@@ -28,7 +28,7 @@ export class ServerStore implements SnapshotStore {
   readonly kind = 'server';
   list() { return api<SnapshotListItem[]>('/api/snapshots'); }
   get(name: string) { return api<Snapshot>('/api/snapshots/' + encodeURIComponent(name)); }
-  getEdits(name: string) { return api<{ edits: Edit[] }>('/api/edits/' + encodeURIComponent(name)); }
+  getEdits(name: string) { return api<{ edits: Edit[]; updatedAt?: string; source?: string }>('/api/edits/' + encodeURIComponent(name)); }
   async putEdits(name: string, doc: EditsDoc) { await api('/api/edits/' + encodeURIComponent(name), { method: 'PUT', body: JSON.stringify(doc) }); }
 }
 
