@@ -375,7 +375,7 @@ export function handoffMarkdown(h: Handoff): string {
     const gaps = Object.entries(c.gaps).map(([side, g]) => `${g!.px}px ${side === 'above' || side === 'below' ? side : 'to the ' + side} (${g!.to.name}${g!.was !== undefined && g!.was !== g!.px ? `, was ${g!.was}px` : ''})`);
     if (gaps.length) L.push(`- **Spacing now:** ${gaps.join('; ')}`);
     if (c.reordered) L.push(`- **Order:** now ${c.reordered.nowAfter ? `after ${c.reordered.nowAfter.name}` : ''}${c.reordered.nowAfter && c.reordered.nowBefore ? ' and ' : ''}${c.reordered.nowBefore ? `before ${c.reordered.nowBefore.name}` : ''} among its siblings`);
-    if (c.overlaps) L.push(`- **Overlaps now:** ${names(c.overlaps)} (didn't before). Make room for it in the layout rather than letting it cover them.`);
+    if (c.overlaps) L.push(`- **Overlaps now:** ${names(c.overlaps)} (didn't before). Make room for it in the layout rather than letting it cover ${c.overlaps.length > 1 ? 'them' : 'it'}.`);
     if (c.movedInto) L.push(`- **Section:** moved out of ${c.movedInto.from.name} into ${c.movedInto.to.name} (likely means moving the markup)`);
     const css = Object.entries(c.css).map(([k, v]) => `${k}: ${v};`).join(' ');
     if (css) L.push(`- **Exact CSS${c.hidden ? ' (keeps its space, as in the editor)' : ''}:** \`${css}\``);
