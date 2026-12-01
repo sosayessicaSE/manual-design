@@ -37,16 +37,18 @@ and dashed when the drag is paused because your fingers started opening.
 1. **Scale-invariant pinch.** Thumb-index gap divided by palm size, using MediaPipe's metric 3D
    landmarks, so it behaves the same near or far from the camera.
 2. **Hysteresis + dwell.** Engages below one threshold, releases above a higher one, and each
-   must hold for ~50-60 ms. No flicker at the boundary.
+   must hold for ~30-50 ms. No flicker at the boundary. The pinch measure fuses 3D and 2D landmarks.
 3. **Stable anchor.** The pointer is the palm centre plus an offset to the pinch point; the offset
    freezes as the fingers close, so pinching never moves the pointer.
 4. **One Euro filter** on the pointer: heavy smoothing when slow, little lag when fast.
 5. **Relative drag with speed-based gain** (like mouse acceleration): slow movements are scaled
    down to ~0.35x for sub-pixel control; fast ones cover distance.
-6. **Freeze on release.** As soon as the fingers start opening, the drag stops moving, so letting
-   go never nudges the element.
+6. **Clean release.** On release the element goes back to where it was before the fingers started
+   opening, so letting go never nudges it, without pausing the drag on noisy frames.
 7. **Fine-adjust clutch** with the other hand (open palm), 0.2x by default.
-8. **Calibration** learns your open and pinched hand and your tremor, then sets thresholds and filter strength.
+8. **Robust tracking.** The pointer hand is followed by position (MediaPipe's Left/Right label
+   flickers), and hand motion during tracking gaps is ignored.
+9. **Calibration** learns your open and pinched hand and your tremor, then sets thresholds and filter strength.
 
 The precision tests (tap a 12px dot, drag a box into an outline) report median / mean / worst
 error in pixels for hand and mouse side by side, so tuning changes can be measured.
@@ -66,4 +68,13 @@ npm test
 ```
 
 Covers the filter, pinch hysteresis, "pinching doesn't move the pointer", slow-drag and fine gain,
-clean release, and jitter while holding a drag.
+clean release, jitter while holding a drag, and robustness to noisy tracking (label flicker,
+dropouts, loose pinches, fast swipes).
+
+## Benchmark
+
+```bash
+npm run bench
+```
+
+Simulated hands with a MediaPipe-like noise model. Results and history: [docs/precision-benchmark.md](docs/precision-benchmark.md).
