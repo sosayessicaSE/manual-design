@@ -11,6 +11,9 @@
     "bench": "tsx scripts/bench.ts",
     "replay": "tsx scripts/replay.ts",
     "capture": "tsx scripts/capture.ts",
+    "mcp": "tsx src/mcp/server.ts",
+    "build:extension": "vite build -c vite.extension.config.ts",
+    "test:extension": "npm run build:extension && tsx scripts/test-extension.ts",
     "start": "tsx src/server/main.ts",
     "start:local": "tsx src/server/main.ts --local"
   },
@@ -18,6 +21,7 @@
   "author": "",
   "license": "ISC",
   "devDependencies": {
+    "@types/chrome": "^0.3.9",
     "@types/node": "^26.6.11",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
@@ -25,6 +29,8 @@
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.2.3",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7",
     "playwright-core": "^1.63.0",
     "tsx": "^4.23.15"
   },

@@ -50,7 +50,8 @@ export async function launch(headless: boolean, userDataDir?: string, extra: Lau
 
 /** Snapshot a page that is already open (used by the headless capture and the login flow). */
 export async function snapshotPage(page: Page, opts: CaptureOptions = {}): Promise<Snapshot> {
-  const vp = page.viewportSize() ?? await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  // layout size without a scrollbar, so the editor's fixed-width copy wraps exactly like the page did
+  const vp = await page.evaluate(() => ({ width: document.documentElement.clientWidth || innerWidth, height: document.documentElement.clientHeight || innerHeight }));
   await page.evaluate(async () => { await (document as any).fonts?.ready; });
   // scroll through the page so lazy-loaded images and scroll-triggered sections render, then back to the top
   await page.evaluate(async () => {
@@ -225,11 +226,8 @@ export class InteractiveCapture {
     if (!this.context) throw new Error('No capture browser is open');
     const pages = this.context.pages(); const page = pages[pages.length - 1];
     if (!page) throw new Error('The capture browser has no open page');
-    // snapshot a copy in a new tab so the user's live page isn't modified
-    const html = await page.content(); void html;
-    const snap = await snapshotPage(page, opts);
-    await page.reload().catch(() => {}); // restore the live page after flattening
-    return snap;
+    // flattenInPage works on a copy of the DOM, so the signed-in page stays as it is
+    return snapshotPage(page, opts);
   }
   async close() { await this.context?.close(); this.context = undefined; }
 }

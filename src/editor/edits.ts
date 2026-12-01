@@ -84,9 +84,16 @@ export function applyEdit(el: HTMLElement, e: Edit, win: Window): void {
   el.setAttribute('style', orig);
   const s = el.style;
   s.setProperty('transition', 'none', 'important');
-  s.setProperty('translate', `${e.tx}px ${e.ty}px`, 'important');
+  const cs = win.getComputedStyle(el);
+  const inline = cs.display === 'inline', sized = e.w !== undefined || e.h !== undefined || (e.k !== undefined && e.k !== 1);
+  if (inline && !sized && cs.position === 'static') {
+    // translate/scale don't apply to inline boxes; a relative offset moves them without changing how text wraps
+    s.setProperty('position', 'relative', 'important'); s.setProperty('left', `${e.tx}px`, 'important'); s.setProperty('top', `${e.ty}px`, 'important');
+  } else {
+    if (inline) s.setProperty('display', 'inline-block', 'important');
+    s.setProperty('translate', `${e.tx}px ${e.ty}px`, 'important');
+  }
   if (e.w !== undefined || e.h !== undefined) {
-    if (win.getComputedStyle(el).display === 'inline') s.setProperty('display', 'inline-block', 'important');
     s.setProperty('box-sizing', 'border-box', 'important');
     if (e.w !== undefined) { s.setProperty('width', `${e.w}px`, 'important'); s.setProperty('min-width', '0', 'important'); s.setProperty('max-width', 'none', 'important'); }
     if (e.h !== undefined) { s.setProperty('height', `${e.h}px`, 'important'); s.setProperty('min-height', '0', 'important'); s.setProperty('max-height', 'none', 'important'); }
