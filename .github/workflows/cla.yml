@@ -26,4 +26,4 @@ jobs:
           path-to-signatures: signatures/cla.json
           path-to-document: https://github.com/sosayessicaSE/manual-design/blob/main/CLA.md
           branch: main
-          allowlist: sosayessicaSE,Claude,dependabot[bot],github-actions[bot]
+          allowlist: sosayessicaSE,Claude,claude,dependabot[bot],github-actions[bot]
