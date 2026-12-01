@@ -13,12 +13,18 @@ const median = (a: number[]) => { const s = [...a].sort((p, q) => p - q); return
 const std = (a: number[]) => { const m = a.reduce((p, q) => p + q, 0) / a.length; return Math.sqrt(a.reduce((p, q) => p + (q - m) ** 2, 0) / a.length); };
 
 export function sampleFrame(f: HandFrame, pointerHand: 'Left' | 'Right', w: number, h: number): CalibrationSample | null {
-  const hand = f.hands.find(x => x.handedness === pointerHand) ?? f.hands[0];
+  // with two hands in view, never fall back to the other hand (labels flicker, but a wrong sample skews the thresholds)
+  const hand = f.hands.find(x => x.handedness === pointerHand) ?? (f.hands.length === 1 ? f.hands[0] : undefined);
   if (!hand) return null;
   return { ratio: pinchRatio(hand), x: hand.image[9].x * w, y: hand.image[9].y * h };
 }
 
+/** Fewest samples per phase for a trustworthy result (~0.5 s at 30 fps). */
+export const MIN_CALIBRATION_SAMPLES = 15;
+
 export function computeCalibration(open: CalibrationSample[], closed: CalibrationSample[], current: GestureSettings): Partial<GestureSettings> {
+  if (open.length < MIN_CALIBRATION_SAMPLES || closed.length < MIN_CALIBRATION_SAMPLES)
+    throw new Error('Your hand was not visible long enough. Keep it inside the camera view and try again.');
   const o = median(open.map(s => s.ratio));
   const c = median(closed.map(s => s.ratio));
   if (!(o > c + 0.15)) throw new Error('Open and pinched hand looked too similar. Try again with a wider open hand.');

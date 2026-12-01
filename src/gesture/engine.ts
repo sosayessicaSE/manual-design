@@ -103,7 +103,12 @@ export class GestureEngine {
   forceFine = false;
 
   constructor(public width: number, public height: number, settings: Partial<GestureSettings> = {}) {
-    this.s = { ...DEFAULT_SETTINGS, ...settings };
+    // deep-copy the nested objects so engines never share (or mutate) DEFAULT_SETTINGS
+    this.s = {
+      ...DEFAULT_SETTINGS, ...settings,
+      filter: { ...DEFAULT_SETTINGS.filter, ...settings.filter },
+      thresholds: { ...DEFAULT_SETTINGS.thresholds, ...settings.thresholds },
+    };
     this.pinch = new PinchDetector(this.s.thresholds);
     this.offPinch = new PinchDetector(this.s.thresholds);
     this.filt = new OneEuro2D(this.s.filter);
@@ -168,10 +173,7 @@ export class GestureEngine {
 
     if (!primary) {
       // Tracking lost: keep a drag alive briefly, then drop it where it is.
-      if (this.drag && t - this.lastSeen > this.s.lostGraceMs) {
-        events.push({ type: 'up', ...this.drag });
-        this.endDrag();
-      }
+      if (this.drag && t - this.lastSeen > this.s.lostGraceMs) this.endDrag(events);
       if (!this.drag && t - this.lastSeen > this.s.lostGraceMs) { this.filt.reset(); this.pinch.reset(); this.prevHand = undefined; }
       return this.state(this.drag ? 'drag' : 'none', events, this.forceFine || this.fineOn, !!other);
     }
@@ -234,8 +236,7 @@ export class GestureEngine {
         if (t - h.t > 400) break;
         if (h.r <= th.engage) { this.drag = { x: h.x, y: h.y }; break; }
       }
-      events.push({ type: 'up', ...this.drag });
-      this.endDrag();
+      this.endDrag(events);
     } else if (this.drag && !this.freezing && this.scaleStart === undefined) {
       const speed = Math.hypot(handDelta.x, handDelta.y) / (moveDt / 1000);
       const s = this.s;
@@ -259,8 +260,12 @@ export class GestureEngine {
     return this.state(this.drag ? 'drag' : 'hover', events, fine, !!other);
   }
 
-  private endDrag() {
-    if (this.drag) { this.ease = { x: this.drag.x - this.hand.x, y: this.drag.y - this.hand.y }; }
+  /** Ends the drag: closes an open two-hand scale first, so every scale-start gets a scale-end. */
+  private endDrag(events: GestureEvent[]) {
+    if (!this.drag) return;
+    if (this.scaleStart !== undefined) events.push({ type: 'scale-end', ...this.drag });
+    events.push({ type: 'up', ...this.drag });
+    this.ease = { x: this.drag.x - this.hand.x, y: this.drag.y - this.hand.y };
     this.drag = undefined; this.scaleStart = undefined;
   }
 

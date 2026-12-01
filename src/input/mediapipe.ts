@@ -15,9 +15,23 @@ export class MediaPipeProvider implements InputProvider {
   private gen = 0;
 
   async start(onFrame: (f: HandFrame) => void) {
-    this.stream = await navigator.mediaDevices.getUserMedia({
+    const gen = ++this.gen; // stop() bumps this, which cancels a start that is still loading
+    try {
+      await this.init(gen);
+    } catch (e) {
+      // e.g. the model download failed: turn the camera off again instead of leaving it running
+      if (gen === this.gen) this.stop();
+      throw e;
+    }
+    this.loop(gen, onFrame);
+  }
+
+  private async init(gen: number) {
+    const stream = await navigator.mediaDevices.getUserMedia({
       video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 }, facingMode: 'user' },
     });
+    if (gen !== this.gen) { stream.getTracks().forEach(t => t.stop()); throw new Error('Camera start was cancelled'); }
+    this.stream = stream;
     this.video.srcObject = this.stream;
     this.video.playsInline = true; this.video.muted = true;
     await this.video.play();
@@ -27,7 +41,12 @@ export class MediaPipeProvider implements InputProvider {
       runningMode: 'VIDEO', numHands: 2,
       minHandDetectionConfidence: 0.6, minHandPresenceConfidence: 0.6, minTrackingConfidence: 0.6,
     });
-    this.lm = await make('GPU').catch(() => make('CPU'));
+    const lm = await make('GPU').catch(() => make('CPU'));
+    if (gen !== this.gen) { lm.close(); throw new Error('Camera start was cancelled'); }
+    this.lm = lm;
+  }
+
+  private loop(gen: number, onFrame: (f: HandFrame) => void) {
     // Process each camera frame exactly once, as soon as it arrives. requestVideoFrameCallback
     // (Chrome/Edge/Safari) avoids up to one display frame of extra latency versus polling with
     // requestAnimationFrame, and gives a capture-accurate timestamp for the filters.
@@ -47,18 +66,19 @@ export class MediaPipeProvider implements InputProvider {
       onFrame({ t, hands });
     };
     if (v.requestVideoFrameCallback) {
-      const gen = ++this.gen; // a stop()/start() cycle ends the old callback chain
+      // a stop()/start() cycle bumps gen, which ends the old callback chain
       const onVideoFrame = () => { if (!this.lm || gen !== this.gen) return; process(); v.requestVideoFrameCallback!(onVideoFrame); };
       v.requestVideoFrameCallback(onVideoFrame);
     } else {
-      const loop = () => { this.raf = requestAnimationFrame(loop); process(); };
-      loop();
+      const tick = () => { if (gen !== this.gen) return; this.raf = requestAnimationFrame(tick); process(); };
+      tick();
     }
   }
 
   stop() {
     cancelAnimationFrame(this.raf); this.gen++;
-    this.stream?.getTracks().forEach(t => t.stop());
+    this.stream?.getTracks().forEach(t => t.stop()); this.stream = undefined;
     this.lm?.close(); this.lm = undefined;
+    this.lastVideoTime = -1;
   }
 }
