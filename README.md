@@ -51,6 +51,7 @@ Then on any page click the Manual Design toolbar button, right-click → **Desig
 - Password field values are never copied. Images that need your sign-in are read from inside the page and inlined.
 - **Save to Manual Design** uploads the snapshot and its edits to the app's capture API (`POST /api/captures`, `PUT /api/captures/:id/edits`) and opens it there. The address defaults to `http://localhost:5173` and is set in the extension's options. Chrome asks once for access to that address.
 - **Export HTML** and **Export edits** work offline, straight from the extension.
+- If a site keeps its styles on another domain that blocks reading them (Stripe), the editor shows **Copy site styles**: one click allows reading those sheets and fonts, then capture again for an exact copy.
 - Known limits: WebGL canvases (3D/animated heroes) usually come out blank, and canvases drawn from other sites' images can't be copied.
 - Browser pages (`chrome://`, the Web Store) can't be captured. For `file://` pages, turn on "Allow access to file URLs" for the extension.
 - `npm run test:extension` builds it and runs 29 checks in a real Chromium (signed-in fixture page, live page untouched, layout width, viewport units, fixed banners, fonts, inline drag, IndexedDB edits, Save upload).

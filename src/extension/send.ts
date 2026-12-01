@@ -28,7 +28,10 @@ export async function sendToApp(snap: Snapshot, edits: EditsDoc, server = getSer
   const post = async (path: string, method: string, body: unknown) => {
     let r: Response;
     try { r = await fetch(base + path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); }
-    catch { throw new Error(`Could not reach Manual Design at ${base}. Is it running?`); }
+    catch {
+      const allowed = await chrome.permissions?.contains({ origins: [base + '/*'] }).catch(() => true) ?? true;
+      throw new Error(allowed ? `Could not reach Manual Design at ${base}. Is it running?` : `The extension isn't allowed to reach ${base} yet. Press Save again and allow access when Chrome asks.`);
+    }
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error ?? `${r.status} ${r.statusText}`);
     return j;

@@ -73,7 +73,8 @@ async function open(name: string) {
   $<HTMLSelectElement>('snapshots').value = name;
   const lostSheets = backend.kind === 'local' ? doc.querySelectorAll('link[rel~="stylesheet"][href]').length : 0;
   status(`${snap.title || snap.url}: ${snap.elements.length} elements, captured ${new Date(snap.capturedAt).toLocaleString()}. ${store.size} saved edits.` +
-    (lostSheets ? ` ${lostSheets} stylesheet(s) from another domain couldn't be copied, so some sizes may differ: allow "Read site stylesheets" in the extension's options, then capture again.` : ''));
+    (lostSheets ? ` ${lostSheets} stylesheet(s) from another domain couldn't be copied, so sizes and fonts may differ. Press "Copy site styles", then capture the page again.` : ''));
+  $('sheetsBtn').hidden = !lostSheets;
   history.replaceState(null, '', '?s=' + encodeURIComponent(name));
 }
 function fit() {
@@ -447,6 +448,13 @@ if (backend.kind === 'local') {
   document.querySelectorAll<HTMLAnchorElement>('#bar a[href="/"]').forEach(a => { a.href = 'editor.html'; }); // no app home inside the extension
   $('empty').querySelector('p')!.textContent = 'Open any page (signed-in pages and localhost work too) and click the Manual Design button in the toolbar, or press Alt+Shift+D. The page stays in this browser until you press Save to Manual Design.';
   status('Pick a saved page, or use "Design this page" on any tab. Mouse works right away; Start camera for hands.');
+  // one click grants the optional "read site stylesheets" access (needs the click's user gesture)
+  $('sheetsBtn').onclick = () => {
+    chrome.permissions.request({ origins: ['http://*/*', 'https://*/*'] }).then(ok => {
+      status(ok ? 'Allowed. Go back to the page and click Design this page again for an exact copy.' : 'Not allowed: stylesheets from other domains will stay uncopied.');
+      if (ok) $('sheetsBtn').hidden = true;
+    }).catch(e => status(e.message));
+  };
   $('sendBtn').onclick = async () => {
     if (!snap) { status('Open a page first.'); return; }
     const server = getServer();
