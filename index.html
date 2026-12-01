@@ -3,49 +3,44 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Manual Design · Gesture playground</title>
-<link rel="stylesheet" href="/src/playground/style.css" />
+<title>Manual Design</title>
+<meta name="description" content="Paste a URL and redesign the live page by hand: move, resize and scale anything with your mouse or hand gestures." />
+<link rel="stylesheet" href="/src/home/home.css" />
 </head>
 <body>
-  <header id="bar">
-    <strong>Manual Design</strong><span class="muted">gesture playground</span>
-    <select id="source" title="Input device">
-      <option value="webcam">Webcam (MediaPipe)</option>
-      <option value="leap">Ultraleap (beta, untested)</option>
-    </select>
-    <button id="start">Start camera</button>
-    <button id="calibrate" disabled>Calibrate</button>
-    <span class="sep"></span>
-    <button id="modeFree" class="on">Free play</button>
-    <button id="modeTarget">Precision test: tap</button>
-    <button id="modeDrag">Precision test: drag</button>
-    <span class="sep"></span>
-    <button id="snapBtn" title="Snap to edges, centres, equal spacing and grid (hold Alt to place freely)">Snap</button>
-    <button id="lockBtn" title="Lock mostly-straight drags to one axis">Axis lock</button>
-    <span class="sep"></span>
-    <button id="recordBtn" disabled title="Record hand landmarks (no video) to measure your camera's real tracking noise">Record</button>
-    <button id="loadBtn" title="Replay a hand recording">Load</button>
-    <input id="loadFile" type="file" accept=".json,application/json" hidden />
-    <button id="settingsBtn">Tuning</button>
-    <span id="status" class="muted">Mouse works now. Start the camera for hands.</span>
-  </header>
+  <main class="home">
+    <p class="brand">Manual Design</p>
+    <h1>Redesign any website by hand</h1>
+    <p class="lede">Paste a link. We open the page, save a real editable copy, and drop you into the editor to move, resize and rescale anything with your mouse or your hands.</p>
 
-  <main id="board"></main>
-  <div id="ring"><div id="ringFill"></div></div>
+    <form id="captureForm" class="capture" novalidate>
+      <label for="url" class="visually-hidden">Website address</label>
+      <input id="url" name="url" type="text" inputmode="url" autocomplete="url" spellcheck="false" placeholder="getcultiva.com" autofocus required />
+      <select id="width" title="Page width to capture" aria-label="Page width">
+        <option value="1440">Desktop · 1440</option>
+        <option value="1280">Laptop · 1280</option>
+        <option value="768">Tablet · 768</option>
+        <option value="390">Phone · 390</option>
+      </select>
+      <button id="go" type="submit">Open in editor</button>
+    </form>
 
-  <aside id="preview"><video id="video" muted playsinline></video><canvas id="overlay"></canvas>
-    <div id="hud"></div></aside>
+    <div id="progress" class="progress" hidden aria-live="polite">
+      <div class="bar"><div id="bar"></div></div>
+      <p id="step"></p>
+    </div>
+    <p id="error" class="error" role="alert" hidden></p>
 
-  <aside id="settings" hidden></aside>
-  <section id="results" hidden></section>
+    <section id="recentWrap" class="recent" hidden>
+      <h2>Your recent pages</h2>
+      <ul id="recent"></ul>
+    </section>
 
-  <div id="calib" hidden><div class="card"><h2 id="calibTitle"></h2><p id="calibText"></p><div class="bar"><div id="calibBar"></div></div></div></div>
-
-  <footer id="help">
-    <b>Hover</b> move your hand · <b>Grab</b> pinch thumb + index · <b>Let go</b> open fingers ·
-    <b>Fine adjust</b> hold your other hand open (or Shift) · <b>Scale</b> while grabbing, pinch with the other hand and spread ·
-    <b>Nudge</b> arrow keys = 1px · <b>Place freely</b> hold Alt
-  </footer>
-  <script type="module" src="/src/playground/main.ts"></script>
+    <footer class="foot">
+      <span>Public pages only. For pages behind a login or on your own computer, use the browser extension.</span>
+      <a href="/playground.html">Gesture playground</a>
+    </footer>
+  </main>
+  <script type="module" src="/src/home/home.ts"></script>
 </body>
 </html>

@@ -9,7 +9,7 @@ import { MediaPipeProvider } from '../input/mediapipe';
 import { Snapper, DEFAULT_SNAP, SnapSettings, SnapResult, Rect } from './snap';
 import { AxisLock, DEFAULT_AXIS_LOCK, AxisLockSettings } from './axisLock';
 import { applyEdit, Edit, EditStore, sameEdit } from './edits';
-import type { Snapshot } from '../capture/capture';
+import type { Snapshot } from '../capture/format';
 
 type Src = 'hand' | 'mouse';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -67,7 +67,7 @@ async function open(name: string) {
   selected = null; hovered = null; drawSelection(); fit();
   $<HTMLSelectElement>('snapshots').value = name;
   status(`${snap.title || snap.url}: ${snap.elements.length} elements, captured ${new Date(snap.capturedAt).toLocaleString()}. ${store.size} saved edits.`);
-  history.replaceState(null, '', '?s=' + encodeURIComponent(name));
+  history.replaceState(null, '', '?capture=' + encodeURIComponent(name));
 }
 function fit() {
   if (!snap) return;
@@ -433,6 +433,11 @@ $('exportBtn').onclick = () => {
 $('editsBtn').onclick = () => download(`${snapName}.edits.json`, JSON.stringify({ snapshot: snapName, url: snap?.url, edits: describeEdits() }, null, 2), 'application/json');
 
 syncToggles();
-refreshList().then(() => { const q = new URLSearchParams(location.search).get('s'); if (q) open(q).catch(e => status(e.message)); });
+// cloud mode has no shared snapshot list and no local sign-in window (the extension covers that)
+api<{ mode: string }>('/api/config').catch(() => ({ mode: 'local' })).then(cfg => {
+  const cloud = cfg.mode === 'cloud';
+  $('loginBtn').hidden = cloud; $('snapshots').hidden = cloud;
+  return cloud ? undefined : refreshList();
+}).then(() => { const p = new URLSearchParams(location.search), q = p.get('capture') ?? p.get('s'); if (q) open(q).catch(e => status(e.message)); });
 (window as any).__md = { open, store, get doc() { return doc; }, down, move, up, scaleBy, scaleEnd }; // test hook
 export type { GestureState };

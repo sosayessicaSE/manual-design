@@ -1,7 +1,7 @@
 {
   "name": "manual-design",
   "version": "1.0.0",
-  "description": "",
+  "description": "Redesign any website by hand: paste a URL, then move and resize anything with your mouse or hand gestures.",
   "main": "index.js",
   "scripts": {
     "dev": "vite",
@@ -10,21 +10,23 @@
     "postinstall": "node scripts/copy-wasm.mjs",
     "bench": "tsx scripts/bench.ts",
     "replay": "tsx scripts/replay.ts",
-    "capture": "tsx scripts/capture.ts"
+    "capture": "tsx scripts/capture.ts",
+    "start": "tsx src/server/main.ts",
+    "start:local": "MD_MODE=local tsx src/server/main.ts"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "devDependencies": {
     "@types/node": "^26.6.11",
-    "playwright-core": "^1.63.0",
-    "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@mediapipe/tasks-vision": "^1.2.3"
+    "@mediapipe/tasks-vision": "^1.2.3",
+    "playwright-core": "^1.63.0",
+    "tsx": "^4.23.15"
   },
   "type": "module"
 }

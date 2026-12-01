@@ -6,19 +6,22 @@
  * download. Set MD_CHROMIUM_PATH to use a specific browser binary.
  */
 import { chromium, Browser, BrowserContext, Page } from 'playwright-core';
-import { flattenInPage, CapturedElement } from './flatten';
+import { flattenInPage } from './flatten';
+import { Snapshot, CaptureSource, toSnapshot, LIMITS } from './format';
+import { NetGuard } from './netguard';
+import { EgressProxy, BLOCKED_HEADER } from './egressProxy';
 import path from 'node:path';
 
-export interface Snapshot {
-  format: 'manual-design-snapshot'; version: 1;
-  url: string; title: string; capturedAt: string;
-  viewport: { w: number; h: number };
-  docWidth: number; docHeight: number;
-  html: string;
-  elements: CapturedElement[];
-}
+export type { Snapshot } from './format';
 
-export interface CaptureOptions { width?: number; height?: number; waitMs?: number; inlineImages?: boolean }
+export interface CaptureOptions {
+  width?: number; height?: number; waitMs?: number; inlineImages?: boolean;
+  /** When set, every request the page makes (and every inlined image) must pass this guard. */
+  guard?: NetGuard;
+  source?: CaptureSource;
+  /** Overall time limit for the capture in ms (default 60s). */
+  timeoutMs?: number;
+}
 
 export function assertCaptureUrl(raw: string): URL {
   let u: URL;
@@ -27,14 +30,16 @@ export function assertCaptureUrl(raw: string): URL {
   return u;
 }
 
-async function launch(headless: boolean, userDataDir?: string): Promise<{ browser?: Browser; context: BrowserContext }> {
+type LaunchExtra = Pick<NonNullable<Parameters<typeof chromium.launch>[0]>, 'proxy' | 'args'>;
+export async function launch(headless: boolean, userDataDir?: string, extra: LaunchExtra = {}): Promise<{ browser?: Browser; context: BrowserContext }> {
   const exe = process.env.MD_CHROMIUM_PATH;
   const attempts: Parameters<typeof chromium.launch>[0][] = exe ? [{ executablePath: exe }] : [{ channel: 'chrome' }, { channel: 'msedge' }, {}];
   let lastErr: unknown;
   for (const a of attempts) {
     try {
       if (userDataDir) return { context: await chromium.launchPersistentContext(userDataDir, { ...a, headless, viewport: null }) };
-      const browser = await chromium.launch({ ...a, headless });
+      const args = [...(process.env.MD_CHROMIUM_ARGS?.trim().split(/\s+(?=--)/).filter(Boolean) ?? []), ...(extra.args ?? [])];
+      const browser = await chromium.launch({ ...a, headless, args, proxy: extra.proxy });
       return { browser, context: await browser.newContext() };
     } catch (e) { lastErr = e; }
   }
@@ -60,34 +65,121 @@ export async function snapshotPage(page: Page, opts: CaptureOptions = {}): Promi
   if (opts.inlineImages !== false) {
     // inline images as data URLs (fetched with the page's cookies) so the snapshot works offline
     const ctx = page.context();
+    let total = html.length;
     await Promise.all(res.imageUrls.slice(0, 300).map(async src => {
       try {
+        if (opts.guard && await opts.guard.check(src)) return;
         const r = await ctx.request.get(src, { timeout: 10000 });
         if (!r.ok()) return;
         const type = r.headers()['content-type']?.split(';')[0] ?? 'image/png';
         if (!type.startsWith('image/')) return;
         const body = await r.body(); if (body.length > 3_000_000) return;
+        if ((total += body.length * 1.37) > LIMITS.maxSnapshotBytes * 0.9) return; // keep the absolute URL past the size budget
         html = html.split(`src="${src.replace(/&/g, '&amp;')}"`).join(`src="data:${type};base64,${body.toString('base64')}"`);
       } catch { /* keep the absolute URL */ }
     }));
   }
-  return {
-    format: 'manual-design-snapshot', version: 1, url, title: res.title, capturedAt: new Date().toISOString(),
-    viewport: { w: vp.width, h: vp.height }, docWidth: res.docWidth, docHeight: res.docHeight, html, elements: res.elements,
-  };
+  if (html.length > LIMITS.maxSnapshotBytes) throw new Error('This page is too large to capture');
+  return toSnapshot(res, { url, viewport: { w: vp.width, h: vp.height }, html, source: opts.source });
+}
+
+/** Close popups a page tries to open during capture. */
+function blockPopups(context: BrowserContext) {
+  context.on('page', p => { p.on('popup', pop => { pop.close().catch(() => {}); }); });
+}
+
+/** Load a URL in a fresh page of `context` and snapshot it. */
+async function captureIn(context: BrowserContext, u: URL, opts: CaptureOptions): Promise<Snapshot> {
+  const page = await context.newPage();
+  await page.setViewportSize({ width: opts.width ?? 1440, height: opts.height ?? 900 });
+  const resp = await page.goto(u.href, { waitUntil: 'networkidle', timeout: 30000 }).catch(async e => {
+    // https redirect into the private network: the egress proxy refused the CONNECT
+    if (/ERR_TUNNEL_CONNECTION_FAILED|ERR_BLOCKED_BY_CLIENT/.test(String(e))) throw new Error(`Can't capture ${u.host}: it redirects to a private or local address`);
+    if (/ERR_NAME_NOT_RESOLVED/.test(String(e))) throw new Error(`Could not load ${u.href} (that address doesn't exist)`);
+    await page.waitForLoadState('load', { timeout: 15000 }).catch(() => {}); return null;
+  });
+  const blocked = resp?.headers()[BLOCKED_HEADER];
+  if (blocked) throw new Error(`Can't capture ${u.host}: it redirects to a blocked address (${decodeURIComponent(blocked)})`);
+  await page.waitForTimeout(opts.waitMs ?? 600);
+  if (page.url().startsWith('chrome-error:') || page.url() === 'about:blank') throw new Error(`Could not load ${u.href} (the site didn't respond or blocked us)`);
+  if (resp && resp.status() >= 400) throw new Error(`${u.host} answered with HTTP ${resp.status()}`);
+  return await snapshotPage(page, opts);
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let t: NodeJS.Timeout;
+  return Promise.race([p, new Promise<T>((_, rej) => { t = setTimeout(() => rej(new Error(`${what} took longer than ${Math.round(ms / 1000)}s`)), ms); })]).finally(() => clearTimeout(t));
+}
+
+export class BusyError extends Error {}
+
+/**
+ * Server-side capture service: one shared headless browser, a fresh isolated context per capture
+ * (no cookies or storage shared between users), a concurrency limit and a short queue. All browser
+ * traffic goes through an EgressProxy that refuses private addresses, unless the guard allows them
+ * (local mode).
+ */
+export class CaptureService {
+  private browser?: Promise<Browser>;
+  private proxy?: EgressProxy;
+  private running = 0;
+  private queue: (() => void)[] = [];
+  constructor(private o: { guard: NetGuard; concurrency?: number; maxQueue?: number; source?: CaptureSource; userAgent?: string } ) {}
+
+  get stats() { return { running: this.running, queued: this.queue.length }; }
+
+  private async getBrowser() {
+    if (!this.browser) {
+      this.browser = (async () => {
+        let extra: LaunchExtra = {};
+        if (!this.o.guard.allowPrivate) {
+          this.proxy ??= await new EgressProxy(this.o.guard).start();
+          // no UDP around the proxy (WebRTC), no QUIC; everything else is forced through the proxy
+          extra = { proxy: this.proxy.playwrightProxy, args: ['--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--disable-quic'] };
+        }
+        return launch(true, undefined, extra);
+      })().then(({ browser }) => {
+        browser!.on('disconnected', () => { this.browser = undefined; });
+        return browser!;
+      }).catch(e => { this.browser = undefined; throw e; });
+    }
+    return this.browser;
+  }
+
+  private async slot() {
+    if (this.running < (this.o.concurrency ?? 2)) { this.running++; return; }
+    if (this.queue.length >= (this.o.maxQueue ?? 8)) throw new BusyError('The capture service is busy. Try again in a minute.');
+    await new Promise<void>(r => this.queue.push(r)); // running count is handed over by release()
+  }
+  private release() { const next = this.queue.shift(); if (next) next(); else this.running--; }
+
+  async capture(rawUrl: string, opts: CaptureOptions = {}): Promise<Snapshot> {
+    const u = assertCaptureUrl(rawUrl);
+    await this.o.guard.assert(u.href);
+    await this.slot();
+    let context: BrowserContext | undefined;
+    try {
+      const browser = await this.getBrowser();
+      context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false, userAgent: this.o.userAgent, viewport: { width: opts.width ?? 1440, height: opts.height ?? 900 }, proxy: this.proxy?.playwrightProxy });
+      blockPopups(context);
+      return await withTimeout(captureIn(context, u, { ...opts, guard: this.o.guard, source: opts.source ?? this.o.source }), opts.timeoutMs ?? 60000, 'The capture');
+    } finally {
+      await context?.close().catch(() => {});
+      this.release();
+    }
+  }
+
+  async close() { const b = await this.browser?.catch(() => undefined); this.browser = undefined; await b?.close(); await this.proxy?.close(); this.proxy = undefined; }
 }
 
 /** One-shot headless capture of a public (or local, no-login) page. */
 export async function capture(rawUrl: string, opts: CaptureOptions = {}): Promise<Snapshot> {
   const u = assertCaptureUrl(rawUrl);
+  if (opts.guard) { const svc = new CaptureService({ guard: opts.guard, concurrency: 1 }); try { return await svc.capture(u.href, opts); } finally { await svc.close(); } }
   const { browser, context } = await launch(true);
   try {
-    const page = await context.newPage();
-    await page.setViewportSize({ width: opts.width ?? 1440, height: opts.height ?? 900 });
-    await page.goto(u.href, { waitUntil: 'networkidle', timeout: 45000 }).catch(async () => { await page.waitForLoadState('load'); });
-    await page.waitForTimeout(opts.waitMs ?? 600);
-    if (page.url().startsWith('chrome-error:')) throw new Error(`Could not load ${u.href} (network error or blocked)`);
-    return await snapshotPage(page, opts);
+    blockPopups(context);
+    return await captureIn(context, u, opts);
   } finally { await (browser ? browser.close() : context.close()); }
 }
 
