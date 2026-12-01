@@ -16,6 +16,10 @@
   <input id="server" type="url" placeholder="http://localhost:5173" />
   <p>Captured pages stay in this browser. They are only sent to this address when you press <b>Save to Manual Design</b> in the editor.</p>
   <button id="save">Save</button><span id="msg"></span>
+  <hr style="margin:20px 0;border:0;border-top:1px solid #ddd" />
+  <label>Exact copies of every site</label>
+  <p>Some sites keep their styles on another domain that doesn't let pages read them, so the copy can come out with different sizes. Allow the extension to read those stylesheets when you capture. It still only reads a site when you click Design this page on it, and nothing is uploaded.</p>
+  <button id="sheets">Allow reading site stylesheets</button><span id="sheetsMsg"></span>
   <script type="module" src="/src/extension/options.ts"></script>
 </body>
 </html>

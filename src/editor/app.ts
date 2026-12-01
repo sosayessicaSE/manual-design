@@ -71,7 +71,9 @@ async function open(name: string) {
   for (const e of store.all()) { const el = byId(e.id); if (el) applyEdit(el, e, doc.defaultView!); }
   selected = null; hovered = null; drawSelection(); fit();
   $<HTMLSelectElement>('snapshots').value = name;
-  status(`${snap.title || snap.url}: ${snap.elements.length} elements, captured ${new Date(snap.capturedAt).toLocaleString()}. ${store.size} saved edits.`);
+  const lostSheets = backend.kind === 'local' ? doc.querySelectorAll('link[rel~="stylesheet"][href]').length : 0;
+  status(`${snap.title || snap.url}: ${snap.elements.length} elements, captured ${new Date(snap.capturedAt).toLocaleString()}. ${store.size} saved edits.` +
+    (lostSheets ? ` ${lostSheets} stylesheet(s) from another domain couldn't be copied, so some sizes may differ: allow "Read site stylesheets" in the extension's options, then capture again.` : ''));
   history.replaceState(null, '', '?s=' + encodeURIComponent(name));
 }
 function fit() {

@@ -8,6 +8,7 @@ import { flattenInPage } from '../capture/flatten';
 import type { Snapshot } from '../capture/capture';
 import { fetchImagesInPage, prepareInPage, removeToastInPage, restoreScrollInPage, toastInPage } from './inPage';
 import { idbPut, snapshotName } from './db';
+import { freezeViewportUnitsInHtml, inlineStylesheetLinks } from '../capture/cssFreeze';
 
 const MAX_IMAGES = 300;
 
@@ -72,13 +73,19 @@ export async function captureTab(tab: chrome.tabs.Tab, opts: { openEditor?: bool
     const urls = res.imageUrls.slice(0, MAX_IMAGES);
     const images = await run(tabId, fetchImagesInPage, urls).catch(() => ({} as Record<string, string>));
     Object.assign(images, await fetchRemaining(urls.filter(u => !images[u])));
+    // cross-origin stylesheets the page wouldn't let us read: works for CDNs that allow CORS, and for
+    // every site once the user allows "read site stylesheets" in the options (optional host access)
+    const css = await inlineStylesheetLinks(res.html, async u => {
+      const r = await fetch(u, { credentials: 'omit', signal: AbortSignal.timeout(10000) }); return r.ok ? r.text() : null;
+    });
+    const html = freezeViewportUnitsInHtml(inlineImages(css.html, images), view.w, view.h);
     const capturedAt = new Date().toISOString();
     const url = tab.url!;
     const snap: Snapshot & { source: 'extension' } = {
       format: 'manual-design-snapshot', version: 1, source: 'extension',
       url, title: res.title || tab.title || url, capturedAt,
       viewport: { w: view.w, h: view.h }, docWidth: res.docWidth, docHeight: res.docHeight,
-      html: inlineImages(res.html, images), elements: res.elements,
+      html, elements: res.elements,
     };
     const name = snapshotName(url, capturedAt);
     await idbPut('snapshots', name, snap);

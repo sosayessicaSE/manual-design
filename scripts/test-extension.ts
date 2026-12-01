@@ -15,7 +15,7 @@ import path from 'node:path';
 const EXT = mkdtempSync(path.join(tmpdir(), 'md-ext-build-'));
 cpSync(path.resolve('dist-extension'), EXT, { recursive: true });
 const manifest = JSON.parse(readFileSync(path.join(EXT, 'manifest.json'), 'utf8'));
-manifest.host_permissions = ['http://127.0.0.1/*'];
+manifest.host_permissions = ['http://127.0.0.1/*', 'http://localhost/*']; // localhost = the "other domain" CDN, as if the user allowed reading site stylesheets
 writeFileSync(path.join(EXT, 'manifest.json'), JSON.stringify(manifest));
 const FIX = path.resolve('tests/fixtures');
 const exe = process.env.MD_CHROMIUM_PATH || (process.platform === 'linux' ? '/opt/pw-browsers/chromium' : undefined);
@@ -26,13 +26,16 @@ const check = (ok: boolean, what: string) => { console.log(`${ok ? 'ok  ' : 'FAI
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const site = http.createServer((req, res) => {
   const url = new URL(req.url!, 'http://x');
+  if (url.pathname === '/cdn.css') { // cross-origin stylesheet without CORS headers, like Stripe's CDN
+    res.setHeader('content-type', 'text/css'); return res.end('#cdnhero{min-height:min(30svh,9999px);background:url(cdn-bg.png)}');
+  }
   if (url.pathname === '/private.png') {
     if (!/session=ok/.test(req.headers.cookie ?? '')) { res.statusCode = 403; return res.end('sign in'); }
     res.setHeader('content-type', 'image/png'); return res.end(PNG);
   }
   if (url.pathname === '/overview') {
-    const html = readFileSync(path.join(FIX, 'overview.html'), 'utf8').replace('<input value="typed" id="q">', '<input value="typed" id="q"><input type="password" id="pw" value="hunter2"><img id="priv" src="/private.png" width="40" height="40" alt="avatar"><style>@layer base{body{font-size:15px}}</style><section id="hero" style="height:50vh;background:#eee">hero</section><p id="para">Some text with <span id="inl">an inline span</span> inside.</p><video id="vid" src="/media/promo.mp4" poster="/media/poster.webp"></video><iframe id="tracker" src="/track" width="0" height="0"></iframe><div id="banner" style="position:fixed;bottom:0;left:0;width:200px;height:30px;background:#000;color:#fff">cookies</div><div style="height:2000px"></div>');
-    res.setHeader('content-type', 'text/html'); return res.end(html);
+    const html = readFileSync(path.join(FIX, 'overview.html'), 'utf8').replace('<title>', '<title>').replace('<input value="typed" id="q">', '<input value="typed" id="q"><input type="password" id="pw" value="hunter2"><img id="priv" src="/private.png" width="40" height="40" alt="avatar"><style>@layer base{body{font-size:15px}}</style><link rel="stylesheet" href="CDN/cdn.css"><section id="cdnhero">cdn</section><section id="hero" style="height:50vh;background:#eee">hero</section><p id="para">Some text with <span id="inl">an inline span</span> inside.</p><video id="vid" src="/media/promo.mp4" poster="/media/poster.webp"></video><iframe id="tracker" src="/track" width="0" height="0"></iframe><div id="banner" style="position:fixed;bottom:0;left:0;width:200px;height:30px;background:#000;color:#fff">cookies</div><div style="height:2000px"></div>');
+    res.setHeader('content-type', 'text/html'); return res.end(html.replace('CDN/', `http://localhost:${(site.address() as any).port}/`));
   }
   const f = path.join(FIX, path.basename(url.pathname));
   // body font-size comes only from an @layer rule (as on github.com), which the extension page's injected body font would beat
@@ -98,6 +101,7 @@ try {
       hero: d.getElementById('hero')!.getBoundingClientRect().height,
       bannerTop: d.getElementById('banner')!.getBoundingClientRect().top,
       vid: d.getElementById('vid')?.getAttribute('src'), poster: d.getElementById('vid')?.getAttribute('poster'),
+      cdnHero: d.getElementById('cdnhero')!.getBoundingClientRect().height, cdnInlined: !!d.querySelector('style[data-md-href$="/cdn.css"]'), cdnBg: d.querySelector('style[data-md-href$="/cdn.css"]')?.textContent?.includes('/cdn-bg.png")'),
       tracker: !!d.getElementById('tracker'), pin: !!d.querySelector('style[data-md-pin]'),
       bodyFont: getComputedStyle(d.body).fontSize + ' ' + getComputedStyle(d.body).fontFamily,
       bodyFontUnpinned: (() => { d.querySelector('style[data-md-pin]')!.setAttribute('media', 'not all'); const v = getComputedStyle(d.body).fontSize; d.querySelector('style[data-md-pin]')!.removeAttribute('media'); return v; })(),
@@ -108,6 +112,7 @@ try {
   check(Math.abs(info.hero - live.ch / 2) < 1, `50vh stays half the captured viewport (${info.hero}px)`);
   check(Math.abs(info.bannerTop - (live.ch - 30)) < 1, `fixed bottom banner stays where it was on screen (top ${info.bannerTop})`);
   check(info.vid === SITE + '/media/promo.mp4' && info.poster === SITE + '/media/poster.webp', 'video src and poster are absolute');
+  check(info.cdnInlined && !!info.cdnBg && Math.abs(info.cdnHero - Math.round(live.ch * 0.3)) < 1, `cross-site stylesheet is copied and its svh frozen (${info.cdnHero}px)`);
   check(!info.tracker, 'invisible tracking iframes are dropped');
   check(info.pin && info.bodyFont === live.font && info.bodyFontUnpinned !== '15px', `site's @layer body font survives in the extension editor (${info.bodyFont}; live ${live.font}; without the pin: ${info.bodyFontUnpinned})`);
   check(info.input === 'live value', 'typed input value is frozen into the copy');

@@ -1,7 +1,8 @@
 /**
  * Runs INSIDE the captured page (Playwright page.evaluate, or the extension's chrome.scripting). Turns the live, rendered page into a
  * static, self-contained HTML snapshot plus an index of every visible element.
- * Kept free of imports/closures so Playwright can serialize it.
+ * Kept free of imports/closures so Playwright can serialize it. Viewport units and cross-origin
+ * stylesheets are handled afterwards on the HTML string (cssFreeze.ts).
  */
 export interface CapturedElement {
   id: number; parent: number | null; tag: string;
@@ -18,14 +19,7 @@ export interface FlattenResult {
 
 export function flattenInPage(): FlattenResult {
   const abs = (u: string, base = document.baseURI) => { try { return new URL(u, base).href; } catch { return u; } };
-  // the editor shows the whole page in one tall frame, so viewport units must be frozen to the capture viewport
-  const vw = document.documentElement.clientWidth || innerWidth, vh = document.documentElement.clientHeight || innerHeight;
-  const freezeVp = (css: string) => css.replace(/(?<![\w.-])(-?\d*\.?\d+)(s|l|d)?(vh|vw|vmin|vmax)\b/g, (_m, n, _k, u) => {
-    const unit = u === 'vh' ? vh : u === 'vw' ? vw : u === 'vmin' ? Math.min(vw, vh) : Math.max(vw, vh);
-    return `${Math.round(parseFloat(n) * unit) / 100}px`;
-  });
-  const fixCssUrlsRaw = (css: string, base: string) => css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, q, u) => (u.startsWith('data:') ? m : `url("${abs(u, base)}")`));
-  const fixCssUrls = (css: string, base: string) => freezeVp(fixCssUrlsRaw(css, base));
+  const fixCssUrls = (css: string, base: string) => css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, q, u) => (u.startsWith('data:') ? m : `url("${abs(u, base)}")`));
 
   // The live page is never changed (the browser extension runs this in the user's own tab):
   // ids are set just long enough to clone, then removed, and all freezing happens on the clone.

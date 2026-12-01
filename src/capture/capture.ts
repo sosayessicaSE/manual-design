@@ -7,6 +7,7 @@
  */
 import { chromium, Browser, BrowserContext, Page } from 'playwright-core';
 import { flattenInPage, CapturedElement } from './flatten';
+import { freezeViewportUnitsInHtml } from './cssFreeze';
 import path from 'node:path';
 
 export interface Snapshot {
@@ -72,6 +73,9 @@ export async function snapshotPage(page: Page, opts: CaptureOptions = {}): Promi
       } catch { /* keep the absolute URL */ }
     }));
   }
+  // the editor frame is as tall as the page: freeze vh/vw to this viewport (values only; see cssFreeze.ts).
+  // Run it after any step that inlines more CSS.
+  html = freezeViewportUnitsInHtml(html, vp.width, vp.height);
   return {
     format: 'manual-design-snapshot', version: 1, url, title: res.title, capturedAt: new Date().toISOString(),
     viewport: { w: vp.width, h: vp.height }, docWidth: res.docWidth, docHeight: res.docHeight, html, elements: res.elements,
