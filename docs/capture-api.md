@@ -49,6 +49,7 @@ All bodies are JSON. Errors are `{ "error": "readable message" }`.
 | Method & path | Body | Answer |
 | --- | --- | --- |
 | `GET /api/config` | | `{ mode: "local" \| "cloud", version: 1, limits, features }` |
+| `GET /api/info` | | `{ app: "manual-design", apiVersion: 1, mode, writable, root }` (`root` = server's folder, local mode only) |
 | `POST /api/captures` | `{ url, width?, height? }` | `201 { id, title, url, elements, capturedAt, source, editorUrl }` |
 | `POST /api/captures` | `{ snapshot }` | same, for a capture made elsewhere |
 | `GET /api/captures/:id` | | the Snapshot |

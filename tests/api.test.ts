@@ -32,6 +32,8 @@ describe('capture API (cloud mode)', () => {
 
   it('reports cloud mode', async () => {
     expect(await (await s.call('/api/config')).json()).toMatchObject({ mode: 'cloud', features: { signInCapture: false, list: false } });
+    const info = await (await s.call('/api/info')).json();
+    expect(info).toMatchObject({ app: 'manual-design', apiVersion: 1, writable: true }); expect(info.root).toBeUndefined();
   });
 
   it('captures a pasted URL, then serves the snapshot and its edits', async () => {

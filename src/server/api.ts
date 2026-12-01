@@ -3,6 +3,7 @@
  * standalone cloud server (cloud mode). Full reference: docs/capture-api.md.
  *
  *   GET  /api/config                       {mode, version, limits, features}
+ *   GET  /api/info                         {app, apiVersion, mode, writable, root (local only)}
  *   POST /api/captures   {url, width?, height?}   capture a URL with the server's headless browser
  *   POST /api/captures   {snapshot}               store a capture made elsewhere (extension, MCP)
  *   GET  /api/captures/:id                 the Snapshot
@@ -137,6 +138,10 @@ export function createApi(o: ApiOptions) {
     const path = new URL(req.url, 'http://x').pathname.replace(/\/+$/, '');
     const m = req.method;
     try {
+      // lets a local client (the MCP server) check the server on this port is its own checkout
+      if (m === 'GET' && path === '/api/info') {
+        return send(res, 200, { app: 'manual-design', apiVersion: 1, mode: o.mode, writable: true, ...(local ? { root: process.cwd() } : {}) });
+      }
       if (m === 'GET' && path === '/api/config') {
         return send(res, 200, { mode: o.mode, version: 1, limits: { maxSnapshotBytes: LIMITS.maxSnapshotBytes }, features: { signInCapture: local, list: local, upload: true } });
       }
