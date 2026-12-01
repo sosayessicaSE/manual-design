@@ -528,9 +528,9 @@ if (backend.kind === 'local') {
 
 syncToggles();
 // cloud mode has no shared snapshot list and no local sign-in window (the extension covers that)
-api<{ mode: string }>('/api/config').catch(() => ({ mode: 'local' })).then(cfg => {
+(backend.kind === 'server' ? api<{ mode: string }>('/api/config').catch(() => ({ mode: 'local' })) : Promise.resolve({ mode: 'local' })).then(cfg => {
   const cloud = cfg.mode === 'cloud';
-  $('loginBtn').hidden = cloud; $('snapshots').hidden = cloud;
+  if (cloud) { $('loginBtn').hidden = true; $('snapshots').hidden = true; }
   return cloud ? undefined : refreshList();
 }).then(() => { const p = new URLSearchParams(location.search), q = p.get('capture') ?? p.get('s'); if (q) open(q).catch(e => status(e.message)); });
 (window as any).__md = { open, store, backend, editsDoc, sendToApp, get snap() { return snap; }, get doc() { return doc; }, down, move, up, scaleBy, scaleEnd }; // test hook
