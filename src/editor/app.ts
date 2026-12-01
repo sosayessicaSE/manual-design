@@ -83,8 +83,10 @@ function contentBottom(d: Document, w: number) {
     const r = el.getBoundingClientRect();
     if (r.width < 1 || r.height < 1 || r.height > 30000 || r.left >= w || r.right <= 0) continue;
     if (r.bottom <= bottom) continue;
-    const cs = getComputedStyle(el);
-    if (cs.visibility !== 'hidden' && cs.position !== 'fixed') bottom = r.bottom;
+    if (getComputedStyle(el).visibility === 'hidden') continue;
+    let fixed = false; // skip fixed overlays (cookie dialogs) and everything inside them
+    for (let a: Element | null = el; a && a !== d.body; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') { fixed = true; break; }
+    if (!fixed) bottom = r.bottom;
   }
   return Math.ceil(bottom + (d.defaultView?.scrollY ?? 0));
 }
