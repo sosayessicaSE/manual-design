@@ -4,6 +4,10 @@
 
 **Edit any live website by hand, then let Claude turn your edits into real code.**
 
+![Manual Design demo: grab a button, scale a headline with two hands, move a card, then Copy for Claude](docs/media/demo.gif)
+
+<sub>The demo drives the real editor with simulated hand data, the same input a webcam gives it.</sub>
+
 Open any page as an editable copy, move, resize and scale anything freely with the mouse or with
 precise hand gestures from your webcam, and hand the result to Claude through MCP. Claude gets a
 design brief per change (what moved, what it now lines up with, the exact CSS) and implements it in
