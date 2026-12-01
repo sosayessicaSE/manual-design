@@ -26,7 +26,7 @@ describe('NetGuard', () => {
   it('blocks literal private IPs, local names, odd ports, credentials and other schemes', async () => {
     expect(await guard.check('http://169.254.169.254/latest/meta-data')).toMatch(/private/);
     expect(await guard.check('http://[::1]/')).toMatch(/private/);
-    expect(await guard.check('http://localhost:3000')).toMatch(/port|local/);
+    expect(await guard.check('http://localhost:3000')).toMatch(/local address/);
     expect(await guard.check('http://db.internal')).toMatch(/local/);
     expect(await guard.check('https://getcultiva.com:8443')).toMatch(/port/);
     expect(await guard.check('https://u:p@getcultiva.com')).toMatch(/credentials/);

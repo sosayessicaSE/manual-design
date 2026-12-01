@@ -1,0 +1,148 @@
+/**
+ * Capture fidelity helpers, used by every capture producer (server and, in-page parts, the extension).
+ *
+ * Real sites lose things when frozen into static HTML:
+ *  - videos (often MediaSource `blob:` URLs), WebGL canvases and third-party iframes come out
+ *    blank: we replace each visible one with a screenshot of exactly what it showed (`freezeMedia`);
+ *  - relative video/poster/source URLs break once the HTML is served from another origin
+ *    (`absolutizeMedia`, in-page);
+ *  - fonts and stylesheets on CDNs without CORS headers are blocked in the editor: we fetch them
+ *    server-side and inline them as data URLs (`inlineStylesheetsAndFonts`);
+ *  - scroll-triggered animations are caught half-way: we finish finite animations (`settleAnimations`).
+ */
+import type { Page } from 'playwright-core';
+
+/** In-page: make media URLs absolute. Self-contained so it can be serialized into a page. */
+export function absolutizeMedia(): void {
+  const abs = (u: string) => { try { return new URL(u, document.baseURI).href; } catch { return u; } };
+  document.querySelectorAll('video[src], audio[src], video source[src], audio source[src], track[src], embed[src], object[data]').forEach(e => {
+    const attr = e.hasAttribute('src') ? 'src' : 'data'; const v = e.getAttribute(attr)!;
+    if (!v.startsWith('blob:') && !v.startsWith('data:')) e.setAttribute(attr, abs(v));
+  });
+  document.querySelectorAll('video[poster]').forEach(v => v.setAttribute('poster', abs(v.getAttribute('poster')!)));
+}
+
+/** In-page: jump finite CSS/Web animations to their end state (counters, fade-ins, slide-ins). */
+export function settleAnimations(): void {
+  for (const a of (document as any).getAnimations?.() ?? []) {
+    try { const t = a.effect?.getComputedTiming?.(); if (t && t.iterations !== Infinity && t.endTime !== Infinity) a.finish(); } catch { /* ignore */ }
+  }
+}
+
+const MAX_SHOTS = 30;
+
+/**
+ * Server-side: screenshot every visible <video>, <canvas> and <iframe> on its own (everything else
+ * hidden, transparent background) and swap it for an <img> of that frame. Must run before flattening.
+ * Returns how many elements were frozen.
+ */
+export async function freezeMedia(page: Page): Promise<number> {
+  const count = await page.evaluate((max: number) => {
+    const vw = document.documentElement.clientWidth;
+    const els = Array.from(document.querySelectorAll('video, canvas, iframe')) as HTMLElement[];
+    let n = 0;
+    for (const el of els) {
+      const r = el.getBoundingClientRect(); const cs = getComputedStyle(el);
+      if (r.width < 24 || r.height < 24 || r.width * r.height > 4096 * 4096 || cs.visibility === 'hidden' || cs.display === 'none' || Number(cs.opacity) === 0) continue;
+      if (r.right + scrollX < 0 || r.left + scrollX > vw + 50 || r.top + scrollY > 40000) continue; // off-canvas carousels etc.
+      if (el.closest('[data-md-shot]')) continue;
+      el.setAttribute('data-md-shot', String(n++));
+      if (n >= max) break;
+    }
+    return n;
+  }, MAX_SHOTS);
+  if (!count) return 0;
+  const shots: Record<string, string> = {};
+  const style = await page.addStyleTag({ content: 'html.md-shooting, html.md-shooting * { visibility:hidden !important; caret-color:transparent !important } html.md-shooting [data-md-shot-now], html.md-shooting [data-md-shot-now] * { visibility:visible !important }' });
+  try {
+    await page.evaluate(() => document.documentElement.classList.add('md-shooting'));
+    for (let i = 0; i < count; i++) {
+      const loc = page.locator(`[data-md-shot="${i}"]`);
+      try {
+        await loc.evaluate(e => e.setAttribute('data-md-shot-now', ''));
+        const png = await loc.screenshot({ omitBackground: true, timeout: 5000, animations: 'allow' });
+        if (png.length < 3_000_000) shots[i] = 'data:image/png;base64,' + png.toString('base64');
+      } catch { /* leave the element as it is */ }
+      finally { await loc.evaluate(e => e.removeAttribute('data-md-shot-now')).catch(() => {}); }
+    }
+  } finally {
+    await page.evaluate(() => document.documentElement.classList.remove('md-shooting')).catch(() => {});
+    await style.evaluate(s => (s as Element).remove()).catch(() => {});
+  }
+  await page.evaluate((shots: Record<string, string>) => {
+    document.querySelectorAll('[data-md-shot]').forEach(el => {
+      const src = shots[el.getAttribute('data-md-shot')!]; el.removeAttribute('data-md-shot');
+      if (!src) return;
+      const r = el.getBoundingClientRect();
+      const img = document.createElement('img');
+      img.src = src; img.alt = el.getAttribute('aria-label') ?? el.getAttribute('title') ?? '';
+      if (el.id) img.id = el.id;
+      const cls = el.getAttribute('class'); if (cls) img.setAttribute('class', cls);
+      // keep the element's own positioning, pin the size it rendered at
+      img.setAttribute('style', `${el.getAttribute('style') ?? ''};width:${r.width}px!important;height:${r.height}px!important;object-fit:fill!important;max-width:none!important;max-height:none!important;display:${getComputedStyle(el).display === 'inline' ? 'inline-block' : getComputedStyle(el).display}`);
+      img.setAttribute('data-md-frozen', el.tagName.toLowerCase());
+      el.replaceWith(img);
+    });
+  }, shots);
+  return Object.keys(shots).length;
+}
+
+export type Fetcher = (url: string) => Promise<{ type: string; body: Buffer } | null>;
+
+const FONT_TYPES: Record<string, string> = { woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf', eot: 'application/vnd.ms-fontobject' };
+const decodeAttr = (s: string) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+const absCss = (css: string, base: string) => css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, _q, u) => {
+  if (u.startsWith('data:') || u.startsWith('#')) return m;
+  try { return `url("${new URL(u, base).href}")`; } catch { return m; }
+});
+
+/**
+ * Server-side, on the flattened HTML: replace stylesheets the page couldn't read (cross-origin
+ * <link>s) with inline <style>, then inline every font referenced by @font-face as a data URL.
+ * Stays within `budget` bytes of added data; anything past it keeps its absolute URL.
+ */
+export async function inlineStylesheetsAndFonts(html: string, fetch: Fetcher, budget = 8_000_000): Promise<{ html: string; sheets: number; fonts: number }> {
+  let sheets = 0, fonts = 0, used = 0;
+  // 1. cross-origin stylesheets
+  const links = [...html.matchAll(/<link\b[^>]*>/gi)].map(m => m[0]).filter(t => /\brel=["']?[^"'>]*stylesheet/i.test(t));
+  await Promise.all(links.map(async tag => {
+    const href = tag.match(/\bhref=["']([^"']+)["']/i)?.[1]; if (!href) return;
+    const url = decodeAttr(href);
+    const r = await fetch(url).catch(() => null);
+    if (!r || !/css|text\/plain/.test(r.type) || r.body.length > 2_000_000) return;
+    const media = tag.match(/\bmedia=["']([^"']+)["']/i)?.[1];
+    const css = absCss(r.body.toString('utf8'), url).replace(/<\/style/gi, '<\\/style');
+    html = html.split(tag).join(`<style${media ? ` media="${media}"` : ''} data-md-from="${href}">${css}</style>`);
+    sheets++;
+  }));
+  // 2. fonts in @font-face rules
+  const urls = new Set<string>();
+  for (const block of html.match(/@font-face\s*\{[^}]*\}/gi) ?? []) {
+    for (const m of block.matchAll(/url\(\s*["']?(https?:[^"')]+)["']?\s*\)/gi)) urls.add(m[1]);
+  }
+  await Promise.all([...urls].slice(0, 80).map(async url => {
+    const r = await fetch(decodeAttr(url)).catch(() => null);
+    if (!r || r.body.length > 1_500_000 || (used += r.body.length * 1.37) > budget) return;
+    const ext = url.split(/[?#]/)[0].split('.').pop()!.toLowerCase();
+    const type = FONT_TYPES[ext] ?? (/font|octet-stream/.test(r.type) ? (r.type.includes('font') ? r.type : 'font/woff2') : '');
+    if (!type) return;
+    const data = `data:${type};base64,${r.body.toString('base64')}`;
+    html = html.split(`url("${url}")`).join(`url("${data}")`).split(`url(${url})`).join(`url("${data}")`).split(`url('${url}')`).join(`url("${data}")`);
+    fonts++;
+  }));
+  return { html, sheets, fonts };
+}
+
+/**
+ * Height of the real content: the lowest visible element that overlaps the viewport horizontally.
+ * Off-canvas carousels and huge hidden-overflow tracks inflate scrollHeight/scrollWidth (Apple's
+ * home page reports 16667px for ~6000px of content), which would leave a long blank tail.
+ */
+export function contentHeight(elements: { x: number; y: number; w: number; h: number; tag: string }[], viewportW: number, fallback: number): number {
+  let bottom = 0;
+  for (const e of elements) {
+    if (e.x >= viewportW || e.x + e.w <= 0 || e.h > 30000 || e.tag === 'html' || e.tag === 'body') continue;
+    bottom = Math.max(bottom, e.y + e.h);
+  }
+  return bottom > 0 ? Math.min(fallback, Math.ceil(bottom)) : fallback;
+}

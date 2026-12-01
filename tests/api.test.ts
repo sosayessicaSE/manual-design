@@ -93,6 +93,14 @@ describe('capture API limits', () => {
     expect(codes.at(-1)).toBe(429);
   });
 
+  it('does not charge quota for refused addresses', async () => {
+    const s = await start({ capturesPerHour: 6 });
+    for (let i = 0; i < 6; i++) await s.call('/api/captures', { method: 'POST', body: JSON.stringify({ url: 'http://internal.example' }), origin: s.base });
+    const ok = await s.call('/api/captures', { method: 'POST', body: JSON.stringify({ url: 'https://a.example' }), origin: s.base });
+    s.close();
+    expect(ok.status).toBe(201);
+  });
+
   it('local mode lists captures and refuses non-localhost Host headers (DNS rebinding)', async () => {
     const s = await start({ mode: 'local' });
     await s.call('/api/captures', { method: 'POST', body: JSON.stringify({ url: 'https://a.example' }), origin: s.base });

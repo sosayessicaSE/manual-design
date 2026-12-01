@@ -10,6 +10,7 @@ import { flattenInPage } from './flatten';
 import { Snapshot, CaptureSource, toSnapshot, LIMITS } from './format';
 import { NetGuard } from './netguard';
 import { EgressProxy, BLOCKED_HEADER } from './egressProxy';
+import { absolutizeMedia, settleAnimations, freezeMedia, inlineStylesheetsAndFonts, contentHeight, Fetcher } from './fidelity';
 import path from 'node:path';
 
 export type { Snapshot } from './format';
@@ -50,35 +51,47 @@ export async function launch(headless: boolean, userDataDir?: string, extra: Lau
 export async function snapshotPage(page: Page, opts: CaptureOptions = {}): Promise<Snapshot> {
   const vp = page.viewportSize() ?? await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
   await page.evaluate(async () => { await (document as any).fonts?.ready; });
-  // scroll through the page so lazy-loaded images and sections render, then back to the top
+  // scroll through the page so lazy-loaded images and scroll-triggered sections render, then back to the top
   await page.evaluate(async () => {
-    const step = innerHeight * 0.8;
-    for (let y = 0; y < document.documentElement.scrollHeight; y += step) { scrollTo(0, y); await new Promise(r => setTimeout(r, 120)); }
-    scrollTo(0, 0); await new Promise(r => setTimeout(r, 200));
+    const step = innerHeight * 0.7, start = Date.now();
+    for (let y = 0; y < document.documentElement.scrollHeight && Date.now() - start < 12000; y += step) { scrollTo(0, y); await new Promise(r => setTimeout(r, 220)); }
+    scrollTo(0, document.documentElement.scrollHeight); await new Promise(r => setTimeout(r, 400));
+    scrollTo(0, 0); await new Promise(r => setTimeout(r, 500));
   });
-  const url = page.url();
   // bundlers (esbuild/tsx) may wrap functions with a __name helper that doesn't exist in the page
   await page.evaluate('globalThis.__name = globalThis.__name || ((f) => f)');
+  await page.evaluate(settleAnimations);
+  await page.waitForTimeout(300);
+  const url = page.url();
+  const ctx = page.context();
+  const fetcher: Fetcher = async src => {
+    if (opts.guard && await opts.guard.check(src)) return null;
+    const r = await ctx.request.get(src, { timeout: 10000, headers: { referer: url } });
+    if (!r.ok()) return null;
+    return { type: r.headers()['content-type']?.split(';')[0] ?? '', body: await r.body() };
+  };
+  // videos, WebGL canvases and iframes come out blank in static HTML: freeze what they show
+  await freezeMedia(page).catch(() => 0);
+  await page.evaluate(absolutizeMedia);
   // flatten a copy of the live page: run in the page, which mutates its DOM (static snapshot)
   const res = await page.evaluate(flattenInPage);
   let html = res.html;
   if (opts.inlineImages !== false) {
     // inline images as data URLs (fetched with the page's cookies) so the snapshot works offline
-    const ctx = page.context();
     let total = html.length;
     await Promise.all(res.imageUrls.slice(0, 300).map(async src => {
       try {
-        if (opts.guard && await opts.guard.check(src)) return;
-        const r = await ctx.request.get(src, { timeout: 10000 });
-        if (!r.ok()) return;
-        const type = r.headers()['content-type']?.split(';')[0] ?? 'image/png';
-        if (!type.startsWith('image/')) return;
-        const body = await r.body(); if (body.length > 3_000_000) return;
-        if ((total += body.length * 1.37) > LIMITS.maxSnapshotBytes * 0.9) return; // keep the absolute URL past the size budget
-        html = html.split(`src="${src.replace(/&/g, '&amp;')}"`).join(`src="data:${type};base64,${body.toString('base64')}"`);
+        const r = await fetcher(src);
+        if (!r || !r.type.startsWith('image/')) return;
+        const body = r.body; if (body.length > 3_000_000) return;
+        if ((total += body.length * 1.37) > LIMITS.maxSnapshotBytes * 0.7) return; // keep the absolute URL past the size budget
+        html = html.split(`src="${src.replace(/&/g, '&amp;')}"`).join(`src="data:${r.type};base64,${body.toString('base64')}"`);
       } catch { /* keep the absolute URL */ }
     }));
+    // fonts and stylesheets on CDNs without CORS headers would be blocked in the editor
+    html = (await inlineStylesheetsAndFonts(html, src => fetcher(src).catch(() => null), Math.max(0, LIMITS.maxSnapshotBytes * 0.95 - total))).html;
   }
+  res.docHeight = contentHeight(res.elements, vp.width, res.docHeight);
   if (html.length > LIMITS.maxSnapshotBytes) throw new Error('This page is too large to capture');
   return toSnapshot(res, { url, viewport: { w: vp.width, h: vp.height }, html, source: opts.source });
 }

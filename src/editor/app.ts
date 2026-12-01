@@ -59,7 +59,7 @@ async function open(name: string) {
   doc.querySelectorAll('a').forEach(a => a.addEventListener('click', e => e.preventDefault()));
   const w = snap.viewport.w;
   iframe.style.width = w + 'px';
-  const h = Math.max(snap.docHeight, doc.documentElement.scrollHeight, snap.viewport.h);
+  const h = Math.max(snap.docHeight, snap.viewport.h); // docHeight is the real content height; scrollHeight is inflated by off-canvas tracks
   iframe.style.height = h + 'px'; wrap.style.width = w + 'px'; wrap.style.height = h + 'px';
   wrap.style.display = 'block'; $('empty').hidden = true;
   store.reset(saved.edits ?? []);

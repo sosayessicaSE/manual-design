@@ -30,6 +30,19 @@ describe.skipIf(!exe)('cloud capture in a real browser', () => {
             <script>fetch('http://127.0.0.1:${iport}/fetch').catch(()=>{}); new Image().src='http://site.test:${port}/redirect';</script></main>`);
         res.setHeader('content-type', 'text/html'); return res.end(html);
       }
+      if (req.url === '/media') {
+        res.setHeader('content-type', 'text/html');
+        return res.end(`<!doctype html><html><head><title>Media</title><link rel="stylesheet" href="http://cdn.test:${port}/cdn.css"></head><body style="margin:0;height:1200px">
+          <h1 class="brand">Hello</h1>
+          <video id="v" src="/clip.mp4" poster="/fixture-poster.svg" width="320" height="180"></video>
+          <canvas id="gl" width="200" height="100"></canvas>
+          <div style="width:9000px;height:40px;position:relative;left:-100px;overflow:visible"><div style="position:absolute;left:5000px;top:0;width:100px;height:20000px">offscreen track</div></div>
+          <script>const g=document.getElementById('gl').getContext('webgl',{preserveDrawingBuffer:false});g.clearColor(1,0,0,1);g.clear(g.COLOR_BUFFER_BIT);</script>
+        </body></html>`);
+      }
+      if (req.url === '/cdn.css') { res.setHeader('content-type', 'text/css'); return res.end(`@font-face{font-family:Brand;src:url(fonts/brand.woff2) format("woff2")} .brand{font-family:Brand,serif;color:rgb(1,2,3)}`); }
+      if (req.url === '/fonts/brand.woff2') { res.setHeader('content-type', 'font/woff2'); return res.end(Buffer.from('wOF2fakefontbytes')); }
+      if (req.url === '/fixture-poster.svg') { res.setHeader('content-type', 'image/svg+xml'); return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#0a7"/></svg>'); }
       if (req.url === '/redirect') { res.statusCode = 302; res.setHeader('location', `http://127.0.0.1:${iport}/redirected`); return res.end(); }
       if (req.url === '/missing') { res.statusCode = 404; return res.end('nope'); }
       const f = path.join(FIX, path.basename(req.url!));
@@ -40,7 +53,7 @@ describe.skipIf(!exe)('cloud capture in a real browser', () => {
     port = (server.address() as any).port;
     process.env.MD_CHROMIUM_PATH = exe;
     process.env.MD_CHROMIUM_ARGS = '--no-sandbox';
-    const guard = new NetGuard({ ports: [80, 443, port, iport], resolver: async h => (h === 'site.test' ? ['127.0.0.2'] : ['127.0.0.1']),
+    const guard = new NetGuard({ ports: [80, 443, port, iport], resolver: async h => (h === 'site.test' || h === 'cdn.test' ? ['127.0.0.2'] : ['127.0.0.1']),
       isPrivate: ip => ip !== '127.0.0.2' && isPrivateAddress(ip) });
     svc = new CaptureService({ guard, source: 'cloud' });
   });
@@ -55,6 +68,18 @@ describe.skipIf(!exe)('cloud capture in a real browser', () => {
     expect(snap.html).toContain('.kpi strong'); // inline style kept
     expect(hits.some(h => h.startsWith('site.test') && h.endsWith('/fixture.css'))).toBe(true);
     expect(internalHits).toEqual([]); // the internal server was never reached: not by img, iframe, fetch, nor a redirect
+  }, 60000);
+
+  it('freezes video and WebGL, inlines cross-origin stylesheets and fonts, and ignores off-canvas height', async () => {
+    const snap = await svc.capture(`http://site.test:${port}/media`, { width: 1280, height: 800 });
+    expect(snap.html).toMatch(/<img[^>]+data-md-frozen="video"/);
+    expect(snap.html).toMatch(/<img[^>]+data-md-frozen="canvas"/);
+    expect(snap.html).not.toMatch(/<video/);
+    expect(snap.html).toMatch(/\.brand\s*\{[^}]*font-family:\s*Brand/);
+    expect(snap.html).toMatch(/data-md-from="http:\/\/cdn\.test:\d+\/cdn\.css"/);
+    expect(snap.html).toMatch(/url\("data:font\/woff2;base64,/);
+    expect(snap.html).not.toContain('<link rel="stylesheet"');
+    expect(snap.docHeight).toBeLessThan(2000); // not the 20000px off-canvas track
   }, 60000);
 
   it('refuses redirects into the private network and error pages', async () => {

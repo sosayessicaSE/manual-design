@@ -93,10 +93,10 @@ export class NetGuard {
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return `${u.protocol} URLs are not allowed`;
     if (u.username || u.password) return 'URLs with credentials are not allowed';
     if (this.o.allowPrivate) return null;
-    const port = u.port ? Number(u.port) : u.protocol === 'https:' ? 443 : 80;
-    if (!(this.o.ports ?? [80, 443]).includes(port)) return `port ${port} is not allowed`;
     const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
     if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return `${host} is a local address`;
+    const port = u.port ? Number(u.port) : u.protocol === 'https:' ? 443 : 80;
+    if (!(this.o.ports ?? [80, 443]).includes(port)) return `port ${port} is not allowed`;
     const hit = this.cache.get(host);
     if (hit && Date.now() - hit.at < 60_000) return hit.ok ? null : hit.reason!;
     let reason: string | null = null;

@@ -117,13 +117,15 @@ export function createApi(o: ApiOptions) {
     send(res, 429, { error: `Too many captures. Try again in ${wait < 120 ? wait + ' seconds' : Math.ceil(wait / 60) + ' minutes'}.` });
     return true;
   }
+  function normalizeUrl(raw: unknown) {
+    const url = String(raw ?? '').trim();
+    if (!url) throw new HttpError(400, 'Paste a URL to capture');
+    return /^[a-z][a-z0-9+.-]*:\/\//i.test(url) ? url : 'https://' + url; // "getcultiva.com" -> https://getcultiva.com
+  }
   async function captureUrl(b: any) {
     const width = Math.round(Number(b.width) || 1440), height = Math.round(Number(b.height) || 900);
     if (width < 320 || width > 2560 || height < 320 || height > 2000) throw new HttpError(400, 'width must be 320-2560 and height 320-2000');
-    let url = String(b.url ?? '').trim();
-    if (!url) throw new HttpError(400, 'Paste a URL to capture');
-    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) url = 'https://' + url; // "getcultiva.com" -> https://getcultiva.com
-    return capturer.capture(url, { width, height });
+    return capturer.capture(normalizeUrl(b.url), { width, height });
   }
 
   return async function handle(req: IncomingMessage, res: ServerResponse, next?: () => void): Promise<void> {
@@ -156,6 +158,9 @@ export function createApi(o: ApiOptions) {
           return send(res, 201, await save(snap));
         }
         if (who === 'extension') throw new HttpError(403, 'Extensions can upload snapshots but not start server captures');
+        b.url = normalizeUrl(b.url);
+        const blocked = await guard.check(b.url); // refuse bad addresses before they cost quota
+        if (blocked) throw new HttpError(400, `Can't capture this address: ${blocked}`);
         if (rateLimit(req, res)) return;
         return send(res, 201, await save(await captureUrl(b)));
       }

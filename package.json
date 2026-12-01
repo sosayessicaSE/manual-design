@@ -12,7 +12,7 @@
     "replay": "tsx scripts/replay.ts",
     "capture": "tsx scripts/capture.ts",
     "start": "tsx src/server/main.ts",
-    "start:local": "MD_MODE=local tsx src/server/main.ts"
+    "start:local": "tsx src/server/main.ts --local"
   },
   "keywords": [],
   "author": "",

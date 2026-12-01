@@ -2,7 +2,7 @@
  * Standalone Manual Design server: the built web app (dist/) plus the capture API.
  *
  *   npm run build && npm start              cloud mode on :8080 (strict network guard, rate limits)
- *   MD_MODE=local npm start                 local mode (like `npm run dev`, but production build)
+ *   npm run start:local                    local mode (like `npm run dev`, but production build)
  *
  * Environment: PORT, HOST, MD_MODE, MD_SNAPSHOT_DIR, MD_PUBLIC_URL, MD_CAPTURES_PER_HOUR,
  * MD_CONCURRENCY, MD_RETENTION_DAYS, MD_ALLOWED_ORIGINS, MD_EXTENSION_IDS, MD_TRUST_PROXY,
@@ -15,7 +15,7 @@ import { createApi, Mode } from './api';
 import { FileStore } from './store';
 
 const env = process.env;
-const mode: Mode = env.MD_MODE === 'local' ? 'local' : 'cloud';
+const mode: Mode = env.MD_MODE === 'local' || process.argv.includes('--local') ? 'local' : 'cloud';
 const port = Number(env.PORT) || 8080;
 const host = env.HOST ?? (mode === 'local' ? 'localhost' : '0.0.0.0');
 const list = (s?: string) => s?.split(',').map(x => x.trim()).filter(Boolean);
