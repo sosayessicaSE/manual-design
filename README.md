@@ -72,7 +72,7 @@ Then say *"open getcultiva.com in Manual Design"*, rearrange the page, and say *
 | `list_snapshots` | Captured pages, newest first. |
 | prompt `implement_design_changes` | "Read the changes and implement them in this codebase." |
 
-It talks to the editor's HTTP API, `http://localhost:5173` by default; set `MD_API_URL` to use a hosted capture server instead.
+It talks to the editor's HTTP API, `http://localhost:5173` by default. It only uses an editor started from this folder: if another app or another copy of Manual Design holds the port, it starts its own on the next free port (output in `.manual-design-dev.log`). Set `MD_API_URL` to pin a port or use a hosted capture server.
 `MD_NO_OPEN=1` stops it opening the browser. Without MCP, **Copy for Claude** in the editor gives you the same brief to paste.
 
 ## Gestures

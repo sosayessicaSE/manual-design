@@ -26,9 +26,17 @@ export function flattenInPage(): FlattenResult {
   const all = Array.from(document.body.querySelectorAll('*')) as HTMLElement[];
   const idOf = new Map<Element, number>();
   for (const el of all) { const id = next++; idOf.set(el, id); el.setAttribute('data-md-id', String(id)); }
+  // opacity doesn't inherit in computed style, so check ancestors (closed menus, fade-in states)
+  const transparent = new Map<Element, boolean>();
+  const isTransparent = (el: Element | null): boolean => {
+    if (!el || el === document.body) return false;
+    let v = transparent.get(el);
+    if (v === undefined) { v = getComputedStyle(el).opacity === '0' || isTransparent(el.parentElement); transparent.set(el, v); }
+    return v;
+  };
   for (const el of all) {
     const r = el.getBoundingClientRect(); const cs = getComputedStyle(el);
-    if (r.width < 1 || r.height < 1 || cs.visibility === 'hidden' || cs.display === 'none') continue;
+    if (r.width < 1 || r.height < 1 || cs.visibility === 'hidden' || cs.display === 'none' || isTransparent(el)) continue;
     const own = Array.from(el.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent ?? '').join(' ').replace(/\s+/g, ' ').trim();
     const label = (own || el.getAttribute('alt') || el.getAttribute('aria-label') || el.getAttribute('title') || (typeof el.className === 'string' ? el.className.split(' ')[0] : '') || '').slice(0, 60);
     elements.push({

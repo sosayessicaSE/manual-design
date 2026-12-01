@@ -61,6 +61,8 @@ export interface DesignChange {
   gaps: Partial<Record<'above' | 'below' | 'left' | 'right', { px: number; was?: number; to: Brief }>>;
   /** The element now comes before/after a different sibling in its parent's visual order. */
   reordered?: { nowAfter?: Brief; nowBefore?: Brief };
+  /** Elements it now overlaps that it didn't before (often a sign the code should make room instead). */
+  overlaps?: Brief[];
   /** The element was dragged out of its parent and now sits inside a different section. */
   movedInto?: { from: Brief; to: Brief };
   /** Literal CSS that reproduces the edit exactly on top of the original styles. */
@@ -170,6 +172,15 @@ const edgeVal = (r: Rect, e: Edge) => e === 'left' ? r.x : e === 'right' ? r.x +
 const contains = (o: Rect, i: Rect) => i.x >= o.x - TOL && i.y >= o.y - TOL && i.x + i.w <= o.x + o.w + TOL && i.y + i.h <= o.y + o.h + TOL;
 const overlapX = (a: Rect, b: Rect) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 2;
 const overlapY = (a: Rect, b: Rect) => Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 2;
+const overlapArea = (a: Rect, b: Rect) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+/** Gap from rect to other on one side, or null if other isn't on that side. */
+function gapTo(rect: Rect, r: Rect, which: 'above' | 'below' | 'left' | 'right'): number | null {
+  if (which === 'above' && overlapX(r, rect) && r.y + r.h <= rect.y + TOL) return rect.y - (r.y + r.h);
+  if (which === 'below' && overlapX(r, rect) && r.y >= rect.y + rect.h - TOL) return r.y - (rect.y + rect.h);
+  if (which === 'left' && overlapY(r, rect) && r.x + r.w <= rect.x + TOL) return rect.x - (r.x + r.w);
+  if (which === 'right' && overlapY(r, rect) && r.x >= rect.x + rect.w - TOL) return r.x - (rect.x + rect.w);
+  return null;
+}
 
 // ---------- the handoff
 
@@ -234,9 +245,24 @@ export function buildHandoff(snap: SnapshotLike, doc: EditsDoc, snapshotName?: s
       };
       for (const side of ['above', 'below', 'left', 'right'] as const) {
         const now = sideGap(a, side); if (!now) continue;
-        const was = sideGap(b, side);
-        ch.gaps[side] = { px: r1(Math.max(0, now.px)), ...(was ? { was: r1(Math.max(0, was.px)) } : {}), to: idx.brief(now.id) };
+        // "was" compares with the same neighbour, and only if it was on that side before too
+        const was = gapTo(b, before(now.id), side);
+        ch.gaps[side] = { px: r1(Math.max(0, now.px)), ...(was !== null ? { was: r1(Math.max(0, was)) } : {}), to: idx.brief(now.id) };
       }
+
+      // new overlaps: elements it now covers (or is covered by) that it didn't touch before
+      const hits: { id: number; area: number }[] = [];
+      for (const o of others) {
+        if (anc.has(o.id)) continue;
+        const ra = after(o.id)!, rb = before(o.id);
+        if (contains(ra, a) || contains(a, ra)) continue;
+        const area = overlapArea(a, ra);
+        if (area < 4 || overlapArea(b, rb) >= 4) continue;
+        hits.push({ id: o.id, area: area + (o.label ? 1e6 : 0) });
+      }
+      // keep the outermost overlapped elements (not their children too)
+      const top = hits.sort((p, q) => q.area - p.area).filter((h, _, all) => !all.some(o => o.id !== h.id && idx.ancestors(h.id).includes(o.id)));
+      if (top.length) ch.overlaps = top.slice(0, 3).map(h => idx.brief(h.id));
 
       // visual order among siblings (same parent): did it move past one?
       const sibs = (idx.children.get(el.parent) ?? []).filter(s => !hidden.has(s.id) || s.id === e.id);
@@ -301,7 +327,7 @@ const EDGE_WORDS: Record<Edge, string> = { left: 'left edge', right: 'right edge
 
 function sentence(idx: PageIndex, e: SavedEdit, ch: DesignChange): string {
   const who = idx.name(e.id);
-  if (ch.hidden) return `Remove ${who} from the page.`;
+  if (ch.hidden) return `Remove ${who} from the page (in the editor its space was kept; delete the element if the gap should close).`;
   const parts: string[] = [];
   if (ch.moved) {
     const { dx, dy } = ch.moved; const bits: string[] = [];
@@ -321,6 +347,7 @@ function sentence(idx: PageIndex, e: SavedEdit, ch: DesignChange): string {
   if (ch.reordered) why.push(ch.reordered.nowAfter ? `it now comes after ${ch.reordered.nowAfter.name}` : `it now comes before ${ch.reordered.nowBefore!.name}`);
   for (const al of ch.alignedWith) why.push(`its ${EDGE_WORDS[al.edge]} lines up with ${al.with.name}`);
   if (why.length) s += `; ${why.join(', and ')}`;
+  if (ch.overlaps) s += `. It now overlaps ${names(ch.overlaps)}, so the surrounding layout probably needs to make room`;
   return s + '.';
 }
 
@@ -348,11 +375,17 @@ export function handoffMarkdown(h: Handoff): string {
     const gaps = Object.entries(c.gaps).map(([side, g]) => `${g!.px}px ${side === 'above' || side === 'below' ? side : 'to the ' + side} (${g!.to.name}${g!.was !== undefined && g!.was !== g!.px ? `, was ${g!.was}px` : ''})`);
     if (gaps.length) L.push(`- **Spacing now:** ${gaps.join('; ')}`);
     if (c.reordered) L.push(`- **Order:** now ${c.reordered.nowAfter ? `after ${c.reordered.nowAfter.name}` : ''}${c.reordered.nowAfter && c.reordered.nowBefore ? ' and ' : ''}${c.reordered.nowBefore ? `before ${c.reordered.nowBefore.name}` : ''} among its siblings`);
+    if (c.overlaps) L.push(`- **Overlaps now:** ${names(c.overlaps)} (didn't before). Make room for it in the layout rather than letting it cover them.`);
     if (c.movedInto) L.push(`- **Section:** moved out of ${c.movedInto.from.name} into ${c.movedInto.to.name} (likely means moving the markup)`);
     const css = Object.entries(c.css).map(([k, v]) => `${k}: ${v};`).join(' ');
-    if (css) L.push(`- **Exact CSS:** \`${css}\``);
+    if (css) L.push(`- **Exact CSS${c.hidden ? ' (keeps its space, as in the editor)' : ''}:** \`${css}\``);
     L.push('');
   });
   return L.join('\n');
+}
+/** "div.card, 2× p “Hi”" */
+function names(list: Brief[]): string {
+  const counts = new Map<string, number>(); for (const b of list) counts.set(b.name, (counts.get(b.name) ?? 0) + 1);
+  return [...counts].map(([n, c]) => (c > 1 ? `${c}× ${n}` : n)).join(', ');
 }
 const fmtRect = (r: Rect) => `${r.w}×${r.h} at (${r.x}, ${r.y})`;

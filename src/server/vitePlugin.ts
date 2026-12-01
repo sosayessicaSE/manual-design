@@ -3,6 +3,7 @@
  *   POST /api/capture        {url, width?, height?}   headless capture -> saves snapshots/<name>.json
  *   POST /api/capture/open   {url, width?, height?}   visible browser for pages that need a login
  *   POST /api/capture/take   {}                        snapshot the page showing in that browser
+ *   GET  /api/info                                     {app: 'manual-design', root} so the MCP server knows it's this checkout
  *   GET  /api/snapshots                                list saved snapshots
  *   GET  /api/snapshots/:name                          one snapshot
  *   GET/PUT /api/edits/:name                           the edits made to a snapshot (read and written by the MCP server)
@@ -47,6 +48,10 @@ export function manualDesignApi(): Plugin {
         if (!sameOrigin(req)) return send(res, 403, { error: 'Cross-origin requests are not allowed' });
         const url = new URL(req.url, 'http://localhost');
         try {
+          if (req.method === 'GET' && url.pathname === '/api/info') {
+            // lets the MCP server check it's talking to this checkout, not another app on the port
+            return send(res, 200, { app: 'manual-design', apiVersion: 1, root: process.cwd(), writable: true });
+          }
           if (req.method === 'POST' && url.pathname === '/api/capture') {
             const b = await body(req); const snap = await capture(String(b.url), { width: b.width, height: b.height });
             return send(res, 200, { name: save(snap), title: snap.title, elements: snap.elements.length });

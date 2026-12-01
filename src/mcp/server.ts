@@ -12,7 +12,8 @@
  *   prompt implement_design_changes   "read the changes and apply them to this codebase"
  *
  * It talks to the editor's HTTP API (the Vite dev server locally, or the cloud capture server),
- * set with MD_API_URL (default http://localhost:5173). Locally it starts the dev server if needed.
+ * set with MD_API_URL (default http://localhost:5173). Locally it uses or starts the dev server of this
+ * checkout, moving to the next free port if another app (or another copy) holds 5173.
  *
  *   claude mcp add manual-design -- npx tsx /path/to/manual-design/src/mcp/server.ts
  */
@@ -20,6 +21,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { spawn } from 'node:child_process';
+import { ensureDevServer } from './devServer';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildHandoff, handoffMarkdown, EditsDoc } from '../handoff/changes';
@@ -35,13 +37,7 @@ const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
 const fail = (t: string) => ({ content: [{ type: 'text' as const, text: t }], isError: true });
 
 async function ensureServer(): Promise<void> {
-  if (await api.reachable()) return;
-  if (!api.isLocal) throw new Error(`The Manual Design API at ${api.base} is not reachable.`);
-  log('starting the editor dev server in', ROOT);
-  const child = spawn('npm', ['run', 'dev'], { cwd: ROOT, shell: true, detached: true, stdio: 'ignore', windowsHide: true });
-  child.unref();
-  for (let i = 0; i < 60; i++) { await new Promise(r => setTimeout(r, 500)); if (await api.reachable()) return; }
-  throw new Error(`Started the editor (npm run dev in ${ROOT}) but ${api.base} didn't answer within 30s.`);
+  await ensureDevServer(api, ROOT, { explicitUrl: !!process.env.MD_API_URL, log });
 }
 
 function openBrowser(url: string): boolean {

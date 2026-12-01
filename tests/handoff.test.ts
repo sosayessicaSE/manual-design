@@ -57,6 +57,15 @@ describe('design intent', () => {
     const c = change([{ id: 5, tx: 0, ty: 20 }]).changes[0];
     expect(c.gaps.above).toMatchObject({ px: 40, was: 20, to: { id: 4 } });
   });
+  it('compares a gap with the same neighbour, and flags new overlaps', () => {
+    // title moved 40px down now overlaps the subtitle; the neighbour below changes to the features section
+    const c = change([{ id: 3, tx: 0, ty: 40 }]).changes[0];
+    expect(c.overlaps?.map(o => o.id)).toEqual([4]);
+    expect(c.summary).toContain('now overlaps p “Smart irrigation');
+    if (c.gaps.below) expect(c.gaps.below.to.id).not.toBe(4);
+    const moved = change([{ id: 5, tx: 0, ty: 20 }]).changes[0];
+    expect(moved.overlaps).toBeUndefined();
+  });
   it('detects a move into another section', () => {
     const c = change([{ id: 5, tx: 500, ty: 300 }]).changes[0];
     expect(c.movedInto).toMatchObject({ from: { id: 2 }, to: { id: 6 } });
@@ -70,7 +79,8 @@ describe('design intent', () => {
   });
   it('lists hidden elements as removals', () => {
     const c = change([{ id: 8, tx: 0, ty: 0, hidden: true }]).changes[0];
-    expect(c.summary).toBe('Remove div.card from the page.');
+    expect(c.summary).toMatch(/^Remove div\.card from the page \(in the editor its space was kept/);
+    expect(handoffMarkdown(change([{ id: 8, tx: 0, ty: 0, hidden: true }]))).toContain('Exact CSS (keeps its space, as in the editor)');
   });
   it('accounts for a moved parent when placing children', () => {
     const h = change([{ id: 6, tx: 0, ty: 50 }, { id: 7, tx: 20, ty: 0 }]);
