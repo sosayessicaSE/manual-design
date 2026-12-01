@@ -1,0 +1,25 @@
+:root { --bg:#ecebe6; --ink:#1d1d1f; --muted:#77736b; --accent:#d9572b; --line:#dedad2; --card:#fff; --code:#f6f5f1; }
+@media (prefers-color-scheme: dark) { :root { --bg:#1b1a18; --ink:#f2f0ea; --muted:#a29d93; --line:#38352f; --card:#252420; --code:#2c2b27; } }
+* { box-sizing:border-box; }
+html { scroll-padding-top:72px; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.65 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.top { position:sticky; top:0; z-index:2; display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; padding:12px 16px; background:color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter:blur(8px); border-bottom:1px solid var(--line); }
+.top .brand { font-weight:700; color:var(--accent); text-decoration:none; }
+.top nav { display:flex; gap:16px; flex-wrap:wrap; font-size:14px; }
+.top nav a { color:var(--muted); text-decoration:none; }
+.top nav a:hover { color:var(--ink); }
+.guide { max-width:780px; margin:0 auto; padding:40px 16px 96px; }
+.guide h1 { font-size:clamp(30px, 6vw, 44px); line-height:1.1; letter-spacing:-.02em; margin:0 0 12px; }
+.guide h2 { font-size:26px; letter-spacing:-.01em; margin:56px 0 12px; padding-top:20px; border-top:1px solid var(--line); }
+.guide h3 { font-size:19px; margin:36px 0 8px; }
+.guide a { color:var(--accent); }
+.guide hr { border:0; border-top:1px solid var(--line); margin:32px 0; }
+.guide code { font:0.9em/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; background:var(--code); padding:1px 5px; border-radius:5px; }
+.guide pre { background:var(--code); border:1px solid var(--line); border-radius:10px; padding:14px 16px; overflow-x:auto; }
+.guide pre code { background:none; padding:0; }
+.guide blockquote { margin:16px 0; padding:4px 16px; border-left:3px solid var(--accent); color:var(--muted); }
+.guide table { width:100%; border-collapse:collapse; margin:16px 0; font-size:15px; display:block; overflow-x:auto; }
+.guide th, .guide td { text-align:left; vertical-align:top; padding:8px 10px; border-bottom:1px solid var(--line); }
+.guide th { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+.guide li { margin:4px 0; }
+.guide > ul:first-of-type { columns:2 260px; font-size:15px; }

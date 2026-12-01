@@ -4,6 +4,7 @@
  *  - LocalStore: the browser extension. Everything stays in the browser's IndexedDB until the
  *    user presses "Save to Manual Design".
  */
+import { API_BASE } from '../apiBase';
 import type { Snapshot } from '../capture/capture';
 import type { Edit } from './edits';
 import { idbGet, idbList, idbPut } from '../extension/db';
@@ -20,7 +21,7 @@ export interface SnapshotStore {
 }
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(path, { ...init, headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) } });
+  const r = await fetch(API_BASE + path, { ...init, headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) } });
   const j = await r.json(); if (!r.ok) throw new Error(j.error ?? r.statusText); return j as T;
 }
 

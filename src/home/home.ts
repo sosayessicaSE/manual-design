@@ -3,6 +3,8 @@
  * then the editor opens it. Recent captures are remembered in this browser only, since in the
  * cloud a capture id is the key to the capture and there is no shared list.
  */
+import { API_BASE } from '../apiBase';
+
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const form = $<HTMLFormElement>('captureForm'), input = $<HTMLInputElement>('url'), go = $<HTMLButtonElement>('go');
 
@@ -58,7 +60,7 @@ form.addEventListener('submit', async e => {
   input.value = url; go.disabled = true; input.disabled = true; progress(true);
   try {
     const width = Number($<HTMLSelectElement>('width').value);
-    const r = await fetch('/api/captures', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url, width, height: width < 800 ? 844 : 900 }) });
+    const r = await fetch(API_BASE + '/api/captures', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url, width, height: width < 800 ? 844 : 900 }) });
     const j = await r.json().catch(() => ({ error: `The server answered ${r.status}` }));
     if (!r.ok) throw new Error(j.error ?? r.statusText);
     $('bar').style.width = '100%'; $('step').textContent = 'Opening the editor…';
@@ -71,6 +73,18 @@ form.addEventListener('submit', async e => {
   }
 });
 
-const q = new URLSearchParams(location.search).get('url');
-if (q) { input.value = q; form.requestSubmit(); }
+// The free hosted site (Vercel) has no capture server: /api/config isn't there. Explain the
+// alternatives instead of letting the paste box fail.
+async function hasServer(): Promise<boolean> {
+  try { const r = await fetch(API_BASE + '/api/config'); return r.ok && (await r.json())?.version === 1; } catch { return false; }
+}
+hasServer().then(ok => {
+  if (!ok) {
+    form.hidden = true; $('noServer').hidden = false; $('footNote').hidden = true;
+    $('lede').textContent = 'Make a real, editable copy of any web page, then move, resize and rescale anything with your mouse or your hands. Claude turns your changes into code.';
+    return;
+  }
+  const q = new URLSearchParams(location.search).get('url');
+  if (q) { input.value = q; form.requestSubmit(); }
+});
 renderRecent();

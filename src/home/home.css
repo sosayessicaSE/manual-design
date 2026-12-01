@@ -30,3 +30,12 @@ h1 { font-size:clamp(30px, 6vw, 46px); line-height:1.1; margin:0 0 14px; letter-
 .foot { margin-top:56px; display:flex; flex-wrap:wrap; justify-content:space-between; gap:12px; color:var(--muted); font-size:13px; }
 .foot a { color:inherit; }
 .visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+.noserver .note { margin:0 0 18px; }
+.ways { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:14px; }
+.ways article { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; min-width:0; }
+.ways h2 { font-size:18px; margin:0 0 6px; }
+.ways p { margin:0 0 12px; color:var(--muted); font-size:15px; }
+.ways pre { margin:0 0 10px; background:var(--bg); border-radius:8px; padding:10px 12px; overflow-x:auto; font-size:13px; }
+.btn { display:inline-block; font-weight:600; border-radius:10px; background:var(--ink); color:var(--bg); padding:10px 16px; text-decoration:none; }
+.small { font-size:14px; color:var(--muted); }
+.small a, .note a { color:inherit; }

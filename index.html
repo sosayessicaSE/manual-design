@@ -11,7 +11,7 @@
   <main class="home">
     <p class="brand">Manual Design</p>
     <h1>Redesign any website by hand</h1>
-    <p class="lede">Paste a link. We open the page, save a real editable copy, and drop you into the editor to move, resize and rescale anything with your mouse or your hands.</p>
+    <p id="lede" class="lede">Paste a link. We open the page, save a real editable copy, and drop you into the editor to move, resize and rescale anything with your mouse or your hands.</p>
 
     <form id="captureForm" class="capture" novalidate>
       <label for="url" class="visually-hidden">Website address</label>
@@ -25,6 +25,28 @@
       <button id="go" type="submit">Open in editor</button>
     </form>
 
+    <section id="noServer" class="noserver" hidden>
+      <p class="note"><strong>This free online version can't open pages for you.</strong> Opening a website takes a real browser running on a server, so here it runs in yours instead. Pick one:</p>
+      <div class="ways">
+        <article>
+          <h2>Use the browser extension</h2>
+          <p>Captures the page you're looking at, exactly as you see it, even behind a login. Works in Chrome and Edge. Nothing to install besides the extension.</p>
+          <a class="btn" href="/manual-design-extension.zip" download>Download the extension</a>
+          <p class="small"><a href="/guide.html#install-the-extension-without-the-command-line">How to install it (1 minute)</a></p>
+        </article>
+        <article>
+          <h2>Run it on your computer</h2>
+          <p>Paste any web address and it opens in the editor. Free, works with Claude, and everything stays on your computer. Needs Node.js.</p>
+          <pre><code>git clone https://github.com/sosayessicaSE/manual-design.git
+cd manual-design
+npm install
+npm run dev</code></pre>
+          <p class="small"><a href="/guide.html#2-install">Step-by-step guide</a></p>
+        </article>
+      </div>
+      <p class="small">Just want to try the hand gestures? Open the <a href="/playground.html">gesture playground</a>. It runs fully in your browser with your webcam.</p>
+    </section>
+
     <div id="progress" class="progress" hidden aria-live="polite">
       <div class="bar"><div id="bar"></div></div>
       <p id="step"></p>
@@ -37,9 +59,8 @@
     </section>
 
     <footer class="foot">
-      <span>Public pages only. For pages behind a login or on your own computer, use the browser extension.</span>
-      <a href="/playground.html">Gesture playground</a>
-      <a href="https://github.com/sosayessicaSE/manual-design" rel="noopener">Source code (AGPL-3.0)</a>
+      <span id="footNote">Public pages only. For pages behind a login or on your own computer, use the browser extension.</span>
+      <span class="links"><a href="/guide.html">How to use it</a> · <a href="/playground.html">Gesture playground</a> · <a href="https://github.com/sosayessicaSE/manual-design" rel="noopener">Source code (AGPL-3.0)</a></span>
     </footer>
   </main>
   <script type="module" src="/src/home/home.ts"></script>
