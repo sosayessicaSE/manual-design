@@ -45,3 +45,15 @@ describe('EditStore', () => {
     expect(isIdentity({ id: 1, tx: 0, ty: 0, hidden: false })).toBe(true);
   });
 });
+
+describe('scale edits', () => {
+  it('keeps scale through undo and drops k=1', () => {
+    const s = new EditStore();
+    s.commit(s.get(5), { id: 5, tx: 0, ty: 0, k: 1.5 });
+    expect(s.all()).toEqual([{ id: 5, tx: 0, ty: 0, k: 1.5 }]);
+    s.commit(s.get(5), { id: 5, tx: 0, ty: 0, k: 1 });
+    expect(s.size).toBe(0);
+    expect(s.undo()).toEqual({ id: 5, tx: 0, ty: 0, k: 1.5 });
+    expect(sameEdit({ id: 1, tx: 0, ty: 0 }, { id: 1, tx: 0, ty: 0, k: 1 })).toBe(true);
+  });
+});

@@ -25,6 +25,7 @@ The page loads in your installed Chrome or Edge in the background, gets scrolled
 real HTML (not a screenshot) in `snapshots/<name>.json`, with scripts removed and images inlined. It then opens full size in the editor.
 
 - Click or pinch an element to grab and move it. Drag a handle to resize it, Shift keeps the aspect ratio. Two-hand pinch scales.
+- On text, the corner handles and two-hand pinch scale the text itself (its size is exported as a font size). Edge handles, or a corner with Ctrl held, change only the box so the text can rewrap.
 - `[` or Escape selects the parent, `]` the child, double-click also goes up. Arrows nudge by 1px (Shift: 10px), H hides.
 - Ctrl+Z / Ctrl+Y undo and redo. Edits save automatically to `snapshots/<name>.edits.json` with before and after boxes.
 - **Export HTML** downloads the edited page, **Export edits** the change list (handy to hand to Claude to turn into code).

@@ -6,16 +6,18 @@ export interface Edit {
   w?: number;
   h?: number;
   hidden?: boolean;
+  /** Uniform scale of the element and its content (text grows with it). Anchored top-left. */
+  k?: number;
 }
 
 const blank = (id: number): Edit => ({ id, tx: 0, ty: 0 });
 
 export function isIdentity(e: Edit): boolean {
-  return !e.tx && !e.ty && e.w === undefined && e.h === undefined && !e.hidden;
+  return !e.tx && !e.ty && e.w === undefined && e.h === undefined && !e.hidden && (e.k === undefined || e.k === 1);
 }
 
 export function sameEdit(a: Edit, b: Edit): boolean {
-  return a.id === b.id && a.tx === b.tx && a.ty === b.ty && a.w === b.w && a.h === b.h && !!a.hidden === !!b.hidden;
+  return a.id === b.id && a.tx === b.tx && a.ty === b.ty && a.w === b.w && a.h === b.h && !!a.hidden === !!b.hidden && (a.k ?? 1) === (b.k ?? 1);
 }
 
 function clean(e: Edit): Edit {
@@ -23,6 +25,7 @@ function clean(e: Edit): Edit {
   if (e.w !== undefined) out.w = e.w;
   if (e.h !== undefined) out.h = e.h;
   if (e.hidden) out.hidden = true;
+  if (e.k !== undefined && e.k !== 1) out.k = e.k;
   return out;
 }
 
@@ -88,6 +91,7 @@ export function applyEdit(el: HTMLElement, e: Edit, win: Window): void {
     if (e.w !== undefined) { s.setProperty('width', `${e.w}px`, 'important'); s.setProperty('min-width', '0', 'important'); s.setProperty('max-width', 'none', 'important'); }
     if (e.h !== undefined) { s.setProperty('height', `${e.h}px`, 'important'); s.setProperty('min-height', '0', 'important'); s.setProperty('max-height', 'none', 'important'); }
   }
+  if (e.k !== undefined && e.k !== 1) { s.setProperty('scale', String(e.k), 'important'); s.setProperty('transform-origin', '0 0', 'important'); }
   if (e.hidden) s.setProperty('visibility', 'hidden', 'important');
   el.setAttribute('data-md-edited', '');
 }

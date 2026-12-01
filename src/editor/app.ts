@@ -27,7 +27,7 @@ const saveEditor = () => { try { localStorage.setItem(EKEY, JSON.stringify(edito
 const snapper = new Snapper(editorSettings.snap);
 const axisLock = new AxisLock(editorSettings.lock);
 addEventListener('resize', () => { engine.resize(innerWidth, innerHeight); fit(); });
-let altDown = false, shiftDown = false, handFine = false;
+let altDown = false, shiftDown = false, ctrlDown = false, handFine = false;
 const fineNow = () => shiftDown || handFine;
 
 // ---------- snapshot + document
@@ -117,7 +117,7 @@ function selectChild() { const c = childStack.pop(); if (c) select(c, true); }
 // ---------- drag / resize (shared by mouse and hands)
 type Handle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 interface Grab {
-  el: HTMLElement; src: Src; mode: 'move' | 'resize'; handle?: Handle;
+  el: HTMLElement; src: Src; mode: 'move' | 'resize' | 'scale'; handle?: Handle;
   start: Rect; e0: Edit; ox: number; oy: number; edges: { x: number[]; y: number[] };
   w0: number; h0: number; moved: boolean;
 }
@@ -146,10 +146,17 @@ function down(cx: number, cy: number, src: Src) {
   const targets = snapTargets(el);
   snapper.begin(targets, { x: 0, y: 0, w: snap!.viewport.w, h: parseFloat(iframe.style.height) });
   axisLock.begin(start.x, start.y);
-  grab = { el, src, mode: handle ? 'resize' : 'move', handle, start, e0, ox: x - start.x, oy: y - start.y,
+  const mode = !handle ? 'move' : handle.length === 2 && isText(el) && !ctrlDown ? 'scale' : 'resize';
+  grab = { el, src, mode, handle, start, e0, ox: x - start.x, oy: y - start.y,
     edges: { x: targets.flatMap(r => [r.x, r.x + r.w / 2, r.x + r.w]), y: targets.flatMap(r => [r.y, r.y + r.h / 2, r.y + r.h]) },
     w0: start.w, h0: start.h, moved: false };
   selBox.classList.add('dragging');
+}
+const MEDIA = 'img,svg,video,canvas,picture,iframe,object,embed';
+/** Text-like elements scale their content from the corners; boxes resize. */
+function isText(el: HTMLElement) {
+  if (!(el.textContent ?? '').trim() || el.matches(MEDIA) || el.querySelector(MEDIA)) return false;
+  return Array.from(el.querySelectorAll('*')).length < 40;
 }
 function nearest(v: number, list: number[], thr: number) { let best = v, d = thr + 1; for (const c of list) { const dd = Math.abs(c - v); if (dd <= thr && dd < d) { best = c; d = dd; } } return best; }
 
@@ -163,6 +170,14 @@ function move(cx: number, cy: number, src: Src) {
     lockAxis = locked.axis;
     res = snapper.snap({ x: locked.x, y: locked.y, w: g.start.w, h: g.start.h }, { fine: fineNow(), bypass });
     next = { ...g.e0, tx: round(g.e0.tx + res.rect.x - g.start.x), ty: round(g.e0.ty + res.rect.y - g.start.y) };
+  } else if (g.mode === 'scale') {
+    const h = g.handle!, thr = (bypass ? 0 : editorSettings.snap.threshold * (fineNow() ? editorSettings.snap.fineFactor : 1));
+    const ax = h.includes('w') ? g.start.x + g.start.w : g.start.x, ay = h.includes('n') ? g.start.y + g.start.h : g.start.y;
+    const px = nearest(x, g.edges.x, thr), py = nearest(y, g.edges.y, thr);
+    const f = Math.max(0.1, Math.min(10, Math.max(Math.abs(px - ax) / g.start.w, Math.abs(py - ay) / g.start.h)));
+    const w = g.start.w * f, hh = g.start.h * f;
+    const l = h.includes('w') ? ax - w : ax, t = h.includes('n') ? ay - hh : ay;
+    next = { ...g.e0, k: Math.round((g.e0.k ?? 1) * f * 1000) / 1000, tx: round(g.e0.tx + (l - g.start.x)), ty: round(g.e0.ty + (t - g.start.y)) };
   } else {
     const h = g.handle!, thr = (bypass ? 0 : editorSettings.snap.threshold * (fineNow() ? editorSettings.snap.fineFactor : 1));
     let l = g.start.x, t = g.start.y, r = g.start.x + g.start.w, b = g.start.y + g.start.h;
@@ -183,6 +198,11 @@ function scaleBy(f: number) {
   if (!grab || !doc) return; const g = grab;
   const sz = snapper.snapSize(g.w0 * Math.max(0.1, Math.min(8, f)), g.h0 * Math.max(0.1, Math.min(8, f)), { fine: fineNow(), bypass: altDown || !editorSettings.snap.enabled });
   const cx = g.start.x + g.start.w / 2, cy = g.start.y + g.start.h / 2;
+  if (isText(g.el)) { // text: scale the content around its centre
+    const k = sz.w / g.w0;
+    const next: Edit = { ...g.e0, k: Math.round((g.e0.k ?? 1) * k * 1000) / 1000, tx: round(g.e0.tx + (cx - sz.w / 2) - g.start.x), ty: round(g.e0.ty + (cy - g.h0 * k / 2) - g.start.y) };
+    applyEdit(g.el, next, doc.defaultView!); store.preview(next); g.moved = true; drawSelection(); return;
+  }
   const next: Edit = { ...g.e0, w: round(sz.w), h: round(sz.h), tx: round(g.e0.tx + (cx - sz.w / 2) - g.start.x), ty: round(g.e0.ty + (cy - sz.h / 2) - g.start.y) };
   applyEdit(g.el, next, doc.defaultView!); store.preview(next); g.moved = true; drawSelection();
 }
@@ -233,7 +253,9 @@ function persist() {
 function describeEdits() {
   return store.all().map(e => {
     const el = byId(e.id); const orig = snap?.elements.find(x => x.id === e.id);
-    return { ...e, tag: el?.tagName.toLowerCase(), label: orig?.label, before: orig && { x: orig.x, y: orig.y, w: orig.w, h: orig.h }, after: el ? rectOf(el) : undefined };
+    const fs = el ? parseFloat(el.ownerDocument.defaultView!.getComputedStyle(el).fontSize) : NaN;
+    const font = e.k && isFinite(fs) ? { fontSizeBefore: fs, fontSizeAfter: Math.round(fs * e.k * 10) / 10 } : {};
+    return { ...e, ...font, tag: el?.tagName.toLowerCase(), label: orig?.label, before: orig && { x: orig.x, y: orig.y, w: orig.w, h: orig.h }, after: el ? rectOf(el) : undefined };
   });
 }
 function undoRedo(kind: 'undo' | 'redo') {
@@ -254,6 +276,7 @@ addEventListener('keydown', e => {
   if ((e.target as HTMLElement).tagName === 'INPUT') return;
   if (e.key === 'Shift') { shiftDown = true; engine.forceFine = true; }
   if (e.key === 'Alt') { altDown = true; e.preventDefault(); }
+  if (e.key === 'Control' || e.key === 'Meta') ctrlDown = true;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { undoRedo(e.shiftKey ? 'redo' : 'undo'); e.preventDefault(); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { undoRedo('redo'); e.preventDefault(); return; }
   if (e.key === '[' || e.key === 'Escape') selectParent();
@@ -266,8 +289,8 @@ addEventListener('keydown', e => {
     applyEdit(selected, after, doc.defaultView!); store.commit(before, after); persist(); drawSelection(); e.preventDefault();
   }
 });
-addEventListener('keyup', e => { if (e.key === 'Shift') { shiftDown = false; engine.forceFine = false; } if (e.key === 'Alt') altDown = false; });
-addEventListener('blur', () => { altDown = shiftDown = false; engine.forceFine = false; });
+addEventListener('keyup', e => { if (e.key === 'Shift') { shiftDown = false; engine.forceFine = false; } if (e.key === 'Alt') altDown = false; if (e.key === 'Control' || e.key === 'Meta') ctrlDown = false; });
+addEventListener('blur', () => { altDown = shiftDown = ctrlDown = false; engine.forceFine = false; });
 function hideSelected() {
   if (!selected || !doc) return; const before = store.get(idOf(selected)); const after = { ...before, hidden: !before.hidden };
   applyEdit(selected, after, doc.defaultView!); store.commit(before, after); persist(); drawSelection();
