@@ -4,6 +4,8 @@
  * cloud a capture id is the key to the capture and there is no shared list.
  */
 import { API_BASE } from '../apiBase';
+import '@fontsource-variable/geist';
+import '@fontsource-variable/geist-mono';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const form = $<HTMLFormElement>('captureForm'), input = $<HTMLInputElement>('url'), go = $<HTMLButtonElement>('go');
@@ -79,12 +81,19 @@ async function hasServer(): Promise<boolean> {
   try { const r = await fetch(API_BASE + '/api/config'); return r.ok && (await r.json())?.version === 1; } catch { return false; }
 }
 hasServer().then(ok => {
-  if (!ok) {
-    form.hidden = true; $('noServer').hidden = false; $('footNote').hidden = true;
-    $('lede').textContent = 'Make a real, editable copy of any web page, then move, resize and rescale anything with your mouse or your hands. Claude turns your changes into code.';
-    return;
-  }
+  document.documentElement.dataset.mode = ok ? 'server' : 'static';
+  if (!ok) return;
+  input.focus({ preventScroll: true });
   const q = new URLSearchParams(location.search).get('url');
   if (q) { input.value = q; form.requestSubmit(); }
 });
+
+// "Copy" buttons on code blocks: copy the commands without the "$ " prompts.
+document.querySelectorAll<HTMLButtonElement>('button.copy').forEach(b => b.addEventListener('click', async () => {
+  const text = (document.getElementById(b.dataset.copy!)?.textContent ?? '').replace(/^\$ /gm, '');
+  const label = b.querySelector('span')!;
+  try { await navigator.clipboard.writeText(text); label.textContent = 'Copied'; b.classList.add('done'); }
+  catch { label.textContent = 'Select & copy'; }
+  setTimeout(() => { label.textContent = 'Copy'; b.classList.remove('done'); }, 1600);
+}));
 renderRecent();
