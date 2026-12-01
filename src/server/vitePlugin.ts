@@ -5,7 +5,7 @@
  *   POST /api/capture/take   {}                        snapshot the page showing in that browser
  *   GET  /api/snapshots                                list saved snapshots
  *   GET  /api/snapshots/:name                          one snapshot
- *   GET/PUT /api/edits/:name                           the edits made to a snapshot (read by MCP later)
+ *   GET/PUT /api/edits/:name                           the edits made to a snapshot (read and written by the MCP server)
  * Requests from other origins are refused, so a web page can't drive the capture browser.
  */
 import type { Plugin, ViteDevServer } from 'vite';
@@ -30,7 +30,9 @@ function send(res: ServerResponse, code: number, data: unknown) {
   res.statusCode = code; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(data));
 }
 function sameOrigin(req: IncomingMessage) {
-  const origin = req.headers.origin; if (!origin) return req.method === 'GET';
+  // Browsers always send Origin on POST/PUT, so a request without one comes from a local
+  // non-browser client (the MCP server, curl). Cross-site pages are still refused below.
+  const origin = req.headers.origin; if (!origin) return true;
   try { const o = new URL(origin); return o.host === req.headers.host && ['localhost', '127.0.0.1', '[::1]'].includes(o.hostname); } catch { return false; }
 }
 

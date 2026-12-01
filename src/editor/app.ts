@@ -10,6 +10,7 @@ import { Snapper, DEFAULT_SNAP, SnapSettings, SnapResult, Rect } from './snap';
 import { AxisLock, DEFAULT_AXIS_LOCK, AxisLockSettings } from './axisLock';
 import { applyEdit, Edit, EditStore, sameEdit } from './edits';
 import type { Snapshot } from '../capture/capture';
+import { buildHandoff, handoffMarkdown } from '../handoff/changes';
 
 type Src = 'hand' | 'mouse';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -49,7 +50,8 @@ async function refreshList(select?: string) {
 async function open(name: string) {
   status('Opening ' + name + '…');
   snap = await api<Snapshot>('/api/snapshots/' + encodeURIComponent(name)); snapName = name;
-  const saved = await api<{ edits: Edit[] }>('/api/edits/' + encodeURIComponent(name)).catch(() => ({ edits: [] }));
+  const saved = await api<{ edits: Edit[]; updatedAt?: string }>('/api/edits/' + encodeURIComponent(name)).catch(() => ({ edits: [] as Edit[], updatedAt: '' }));
+  knownVersion = saved.updatedAt ?? '';
   await new Promise<void>(res => { iframe.onload = () => res(); iframe.srcdoc = snap!.html; });
   doc = iframe.contentDocument!;
   // a static, non-scrolling document exactly the captured width: no responsive reflow
@@ -246,10 +248,40 @@ function drawGuides(res: SnapResult | null, lockAxis: 'x' | 'y' | null) {
 
 // ---------- persistence + undo
 let saveTimer = 0;
+/** updatedAt of the saved edits version this editor has seen (its own save, or Claude's). */
+let knownVersion = '';
 function persist() {
   clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(() => { if (snapName) api('/api/edits/' + encodeURIComponent(snapName), { method: 'PUT', body: JSON.stringify({ snapshot: snapName, url: snap?.url, updatedAt: new Date().toISOString(), edits: describeEdits() }) }).catch(e => status('Could not save edits: ' + e.message)); }, 300);
+  saveTimer = window.setTimeout(async () => {
+    if (!snapName) return;
+    await pullClaudeEdits(); // don't overwrite edits Claude saved since the last check
+    const updatedAt = new Date().toISOString(); knownVersion = updatedAt;
+    api('/api/edits/' + encodeURIComponent(snapName), { method: 'PUT', body: JSON.stringify({ snapshot: snapName, url: snap?.url, updatedAt, source: 'editor', edits: describeEdits() }) }).catch(e => status('Could not save edits: ' + e.message));
+  }, 300);
 }
+/** Edits Claude writes through MCP (apply_edits) show up live, as undoable steps. */
+let pulling = false;
+async function pullClaudeEdits() {
+  if (!snapName || !doc || grab || pulling) return;
+  pulling = true;
+  try {
+    const name = snapName;
+    const d = await api<{ edits?: Edit[]; updatedAt?: string; source?: string }>('/api/edits/' + encodeURIComponent(name)).catch(() => null);
+    if (!d || name !== snapName || d.source !== 'claude' || !d.updatedAt || d.updatedAt === knownVersion) return;
+    knownVersion = d.updatedAt;
+    const incoming = new Map((d.edits ?? []).filter(e => e && typeof e.id === 'number').map(e => [e.id, e]));
+    let n = 0;
+    for (const id of new Set([...store.all().map(e => e.id), ...incoming.keys()])) {
+      const before = store.get(id); const i = incoming.get(id);
+      const after: Edit = i ? { id, tx: i.tx || 0, ty: i.ty || 0, w: i.w, h: i.h, hidden: i.hidden, k: i.k } : { id, tx: 0, ty: 0 };
+      if (sameEdit(before, { ...after, hidden: !!after.hidden || undefined })) continue;
+      store.commit(before, after); n++;
+      const el = byId(id); if (el) applyEdit(el, store.get(id), doc.defaultView!);
+    }
+    if (n) { drawSelection(); status(`Claude made ${n} edit${n > 1 ? 's' : ''}. Ctrl+Z undoes them one by one.`); persist(); }
+  } finally { pulling = false; }
+}
+setInterval(() => { pullClaudeEdits().catch(() => {}); }, 1000);
 function describeEdits() {
   return store.all().map(e => {
     const el = byId(e.id); const orig = snap?.elements.find(x => x.id === e.id);
@@ -431,6 +463,13 @@ $('exportBtn').onclick = () => {
   download(`${snapName}-edited.html`, '<!doctype html>\n' + clone.outerHTML, 'text/html');
 };
 $('editsBtn').onclick = () => download(`${snapName}.edits.json`, JSON.stringify({ snapshot: snapName, url: snap?.url, edits: describeEdits() }, null, 2), 'application/json');
+
+$('claudeBtn').onclick = async () => {
+  if (!snap) return;
+  const md = handoffMarkdown(buildHandoff(snap, { snapshot: snapName, updatedAt: new Date().toISOString(), source: 'editor', edits: describeEdits() }, snapName));
+  try { await navigator.clipboard.writeText(md); status(`Copied ${store.size} change${store.size === 1 ? '' : 's'} for Claude. Paste them into Claude in your project to turn them into code.`); }
+  catch { download(`${snapName}-changes.md`, md, 'text/markdown'); status('Clipboard blocked, so the changes were downloaded as a Markdown file instead.'); }
+};
 
 syncToggles();
 refreshList().then(() => { const q = new URLSearchParams(location.search).get('s'); if (q) open(q).catch(e => status(e.message)); });

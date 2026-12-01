@@ -85,8 +85,9 @@ export function applyEdit(el: HTMLElement, e: Edit, win: Window): void {
   const s = el.style;
   s.setProperty('transition', 'none', 'important');
   s.setProperty('translate', `${e.tx}px ${e.ty}px`, 'important');
+  // translate, scale and sizes don't apply to inline boxes (a bare <span> or <a>)
+  if (win.getComputedStyle(el).display === 'inline') s.setProperty('display', 'inline-block', 'important');
   if (e.w !== undefined || e.h !== undefined) {
-    if (win.getComputedStyle(el).display === 'inline') s.setProperty('display', 'inline-block', 'important');
     s.setProperty('box-sizing', 'border-box', 'important');
     if (e.w !== undefined) { s.setProperty('width', `${e.w}px`, 'important'); s.setProperty('min-width', '0', 'important'); s.setProperty('max-width', 'none', 'important'); }
     if (e.h !== undefined) { s.setProperty('height', `${e.h}px`, 'important'); s.setProperty('min-height', '0', 'important'); s.setProperty('max-height', 'none', 'important'); }
