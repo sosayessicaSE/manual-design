@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:site": "npm run build && npm run build:extension && node scripts/zip-extension.mjs",
     "test": "vitest run",
     "postinstall": "node scripts/copy-wasm.mjs",
     "bench": "tsx scripts/bench.ts",
@@ -32,6 +33,7 @@
   "devDependencies": {
     "@types/chrome": "^0.3.9",
     "@types/node": "^26.6.11",
+    "fflate": "^0.8.3",
     "marked": "^18.4.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",

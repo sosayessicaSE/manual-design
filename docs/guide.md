@@ -3,6 +3,7 @@
 A step-by-step guide to every way of using Manual Design: capturing a page, editing it with the mouse or
 your hands, and turning your edits into real code with Claude.
 
+- [Try it online, no install](#try-it-online-no-install)
 - [1. Which path is for you?](#1-which-path-is-for-you)
 - [2. Install](#2-install)
 - [3. Get a page into the editor](#3-get-a-page-into-the-editor)
@@ -24,11 +25,26 @@ your hands, and turning your edits into real code with Claude.
 
 ---
 
+## Try it online, no install
+
+The website at **https://manual-design-steel.vercel.app** is free to use and has three things that work entirely in your browser:
+
+- **The browser extension**, as a download: capture any page you're looking at and edit it, with no Node.js
+  or command line. See [Install the extension without the command line](#install-the-extension-without-the-command-line).
+- **The gesture playground** ([manual-design-steel.vercel.app/playground.html](https://manual-design-steel.vercel.app/playground.html)): try the hand
+  gestures and precision tests with your webcam.
+- **This guide** ([manual-design-steel.vercel.app/guide.html](https://manual-design-steel.vercel.app/guide.html)).
+
+Pasting a URL to capture a page needs a real browser running on a server, which costs money to host, so the free
+website doesn't do it. Use the extension instead, or [install Manual Design on your computer](#2-install) (free, and
+everything stays local), or [run your own capture server](#8-run-your-own-capture-server).
+
 ## 1. Which path is for you?
 
 | You want to… | Use |
 | --- | --- |
-| Try it on any public website | [Paste a URL](#a-paste-a-url) |
+| Try it on any website, with nothing to set up | [Browser extension](#install-the-extension-without-the-command-line) |
+| Paste any URL and open it in the editor | [Paste a URL](#a-paste-a-url) (after [installing](#2-install)) |
 | Edit a page behind a login, your `localhost` dev server, or a page exactly as you see it right now | [Browser extension](#b-the-design-this-page-browser-extension) |
 | Change your own site and have the code updated for you | [Claude Code + MCP](#option-1-claude-code-with-the-mcp-server-recommended) |
 | Hand a redesign to a developer or another AI tool | [Copy for Claude](#option-3-copy-for-claude-no-setup) or [Export edits](#option-4-export-html-or-the-raw-edits) |
@@ -77,9 +93,22 @@ go to the page you want, then press **Capture that window**.
 The extension captures the tab you're looking at, exactly as you see it: signed-in pages, `localhost`,
 dev builds, text you typed into forms and canvas drawings.
 
-**Install it (one time):**
+#### Install the extension without the command line
 
-1. Build it: `npm run build:extension`. This creates a `dist-extension` folder.
+1. Download **[manual-design-extension.zip](https://manual-design-steel.vercel.app/manual-design-extension.zip)** from the website.
+2. Unzip it. You get a `manual-design-extension` folder. Keep it somewhere it won't be deleted: the browser
+   loads the extension from that folder every time it starts.
+3. Open `chrome://extensions` (or `edge://extensions`).
+4. Turn on **Developer mode** (top right in Chrome, left side in Edge).
+5. Click **Load unpacked** and choose the `manual-design-extension` folder (the one that contains `manifest.json`).
+6. Optional: pin the Manual Design icon to the toolbar.
+
+To update, download the zip again, replace the folder's contents, and press the reload arrow on the extension's
+card in `chrome://extensions`.
+
+#### Or build it yourself
+
+1. In your Manual Design folder ([section 2](#2-install)), run `npm run build:extension`. This creates a `dist-extension` folder.
 2. Open `chrome://extensions` (or `edge://extensions`).
 3. Turn on **Developer mode** (top right in Chrome, left side in Edge).
 4. Click **Load unpacked** and choose the `dist-extension` folder.
@@ -96,6 +125,8 @@ dev builds, text you typed into forms and canvas drawings.
 6. To use it with Claude, press **Save to Manual Design**. That uploads the page and your edits to your
    running Manual Design app (`http://localhost:5173` by default; change it in the extension's options).
    Chrome asks once for permission to reach that address. Until you press it, the capture never leaves your browser.
+   This needs Manual Design running on your computer ([section 2](#2-install)) or your own server; the free website
+   can't receive pages. Without it, use **Export HTML**, **Export edits**, or **Copy for Claude**.
 
 **If the copy doesn't match the original** (often on sites that keep their styles on another domain), the
 editor shows **Copy site styles**. Click it, allow access, and capture again.
@@ -340,6 +371,7 @@ extension's options and `MD_API_URL` at your server to use it. All settings and 
 | The camera doesn't start | Allow camera access for localhost in the browser's site settings, and close other apps using the webcam |
 | The pointer jitters or pinches don't register | Re-run **Calibrate**, improve the lighting, keep your whole hand in view, and use fine-adjust mode |
 | Wrong hand is the pointer | Change it under **Tuning** in the playground; the editor uses the same settings |
+| The website says it can't open pages | That's expected on the free website. Use the extension, or run Manual Design on your computer ([section 2](#2-install)) |
 | "Save to Manual Design" fails | Check that `npm run dev` is running and that the address in the extension's options is right, then allow access when Chrome asks |
 
 Still stuck? [Open an issue](https://github.com/sosayessicaSE/manual-design/issues/new/choose).

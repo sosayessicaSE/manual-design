@@ -73,6 +73,18 @@ form.addEventListener('submit', async e => {
   }
 });
 
-const q = new URLSearchParams(location.search).get('url');
-if (q) { input.value = q; form.requestSubmit(); }
+// The free hosted site (Vercel) has no capture server: /api/config isn't there. Explain the
+// alternatives instead of letting the paste box fail.
+async function hasServer(): Promise<boolean> {
+  try { const r = await fetch(API_BASE + '/api/config'); return r.ok && (await r.json())?.version === 1; } catch { return false; }
+}
+hasServer().then(ok => {
+  if (!ok) {
+    form.hidden = true; $('noServer').hidden = false; $('footNote').hidden = true;
+    $('lede').textContent = 'Make a real, editable copy of any web page, then move, resize and rescale anything with your mouse or your hands. Claude turns your changes into code.';
+    return;
+  }
+  const q = new URLSearchParams(location.search).get('url');
+  if (q) { input.value = q; form.requestSubmit(); }
+});
 renderRecent();
