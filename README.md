@@ -4,8 +4,8 @@ Edit any website by hand: open it full-screen as an editable copy, then move, re
 scale elements with precise hand gestures (webcam) or the mouse. Claude connects through MCP
 to read the edited layout and turn it into code.
 
-**Status:** gesture engine, snapping and axis lock, hand-data recording, paste-a-URL capture (local and cloud),
-the editor with undo and export, the browser extension, and the MCP server that turns edits into code changes.
+**Status:** paste-a-URL capture (local and cloud), the "Design this page" browser extension, the editor with mouse and hand gestures,
+snapping and axis lock, HTML and edits export, the MCP server that turns edits into code changes, and a playground to tune gesture precision.
 
 ## Run it
 
