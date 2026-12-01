@@ -258,6 +258,8 @@ export function buildHandoff(snap: SnapshotLike, doc: EditsDoc, snapshotName?: s
         if (contains(ra, a) || contains(a, ra)) continue;
         const area = overlapArea(a, ra);
         if (area < 4 || overlapArea(b, rb) >= 4) continue;
+        // when both elements were edited, report the overlap only on the one whose change caused it
+        if (edits.has(o.id) && overlapArea(a, rb) < 4) continue;
         hits.push({ id: o.id, area: area + (o.label ? 1e6 : 0) });
       }
       // keep the outermost overlapped elements (not their children too)

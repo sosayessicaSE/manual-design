@@ -63,6 +63,10 @@ describe('design intent', () => {
     expect(c.overlaps?.map(o => o.id)).toEqual([4]);
     expect(c.summary).toContain('now overlaps p “Smart irrigation');
     if (c.gaps.below) expect(c.gaps.below.to.id).not.toBe(4);
+    // both edited: only the title, whose move caused it, reports the overlap
+    const both = change([{ id: 3, tx: 0, ty: 40 }, { id: 4, tx: 0, ty: 0, k: 1.1 }]).changes;
+    expect(both.find(x => x.element.id === 3)?.overlaps?.map(o => o.id)).toEqual([4]);
+    expect(both.find(x => x.element.id === 4)?.overlaps).toBeUndefined();
     const moved = change([{ id: 5, tx: 0, ty: 20 }]).changes[0];
     expect(moved.overlaps).toBeUndefined();
   });
