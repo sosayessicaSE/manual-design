@@ -18,6 +18,21 @@ npm run dev
 
 Open http://localhost:5173 in Chrome or Edge, click **Start camera**, allow the webcam, then **Calibrate**.
 
+## Edit a live website (`editor.html`)
+
+Open http://localhost:5173/editor.html while `npm run dev` runs, paste a URL (for example https://getcultiva.com) and press **Capture**.
+The page loads in your installed Chrome or Edge in the background, gets scrolled once so lazy content appears, and is saved as
+real HTML (not a screenshot) in `snapshots/<name>.json`, with scripts removed and images inlined. It then opens full size in the editor.
+
+- Click or pinch an element to grab and move it. Drag a handle to resize it, Shift keeps the aspect ratio. Two-hand pinch scales.
+- `[` or Escape selects the parent, `]` the child, double-click also goes up. Arrows nudge by 1px (Shift: 10px), H hides.
+- Ctrl+Z / Ctrl+Y undo and redo. Edits save automatically to `snapshots/<name>.edits.json` with before and after boxes.
+- **Export HTML** downloads the edited page, **Export edits** the change list (handy to hand to Claude to turn into code).
+- Pages behind a login: **Sign in first…** opens a visible Chrome window with its own profile (`.capture-profile/`), you sign in, then press it again to capture.
+- From the terminal: `npm run capture -- https://getcultiva.com --width 1440`.
+
+Edits are absolute: an element moves or resizes without pushing the rest of the page around.
+
 ## Gestures
 
 | Action | Gesture |
