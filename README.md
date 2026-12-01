@@ -19,6 +19,9 @@ What's in the box:
 
 > Manual Design is early and moving fast. Expect rough edges, and please [open an issue](https://github.com/sosayessicaSE/manual-design/issues) when you hit one.
 
+**New here? Start with the [step-by-step guide](docs/guide.md)**: every way to capture a page, edit it with
+the mouse or your hands, and turn your edits into code with Claude.
+
 ## Contents
 
 - [Run it](#run-it)
@@ -244,12 +247,13 @@ Simulated hands with a MediaPipe-like noise model. Results and history: [docs/pr
 | `src/home`, `src/playground` | Home page and gesture playground |
 | `scripts` | CLI capture, benchmark, replay and extension tests |
 | `tests` | Vitest suites, fixtures and hand recordings |
-| `docs` | Capture format and HTTP API, precision benchmark history |
+| `docs` | [User guide](docs/guide.md), capture format and HTTP API, precision benchmark history |
 
 ## Contributing
 
 Contributions are welcome: bug reports, sites that capture badly, gesture tuning, new input devices,
-docs. Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests and how to send a pull request.
+docs. Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests and how to send a pull request. Contributors
+sign a short [Contributor License Agreement](CLA.md) on their first pull request.
 For security problems, follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
 
 ## License

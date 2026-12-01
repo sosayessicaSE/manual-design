@@ -65,7 +65,14 @@ Other entry points:
 Open a "Capture problem" issue with the URL (if it's public), the capture width, whether you used the
 paste-a-URL page or the extension, and a screenshot of the original next to the captured copy.
 
-## License of contributions
+## Contributor License Agreement
 
-Manual Design is licensed under the [GNU AGPL v3.0](LICENSE). By submitting a contribution you agree that
-it is licensed under the same terms, and you confirm you have the right to submit it.
+Before your first pull request can be merged, you need to sign the [Contributor License Agreement](CLA.md).
+A bot comments on your pull request with instructions: reply with
+
+> I have read the CLA Document and I hereby sign the CLA
+
+and you're done for all future contributions. You keep the copyright to your work. The CLA lets the
+maintainer offer Manual Design under other terms as well as the AGPL (for example a commercial license or a
+hosted version), which helps keep the project funded. Every version that includes your work stays available
+as open source.

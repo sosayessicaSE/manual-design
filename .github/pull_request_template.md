@@ -13,3 +13,4 @@
 
 - [ ] No real captures, private screenshots, personal data or secrets are included
 - [ ] README or `docs/` updated if usage changed
+- [ ] I have signed the [CLA](../CLA.md) (the bot will ask on your first pull request)
