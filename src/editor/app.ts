@@ -65,6 +65,8 @@ async function open(name: string) {
   wrap.style.display = 'block';
   let h = Math.max(snap.docHeight, snap.viewport.h);
   iframe.style.height = h + 'px';
+  // wait for the embedded fonts: fallback text is taller and would leave a blank tail
+  await Promise.race([(doc as any).fonts?.ready, new Promise(r => setTimeout(r, 1500))]).catch(() => {});
   h = Math.max(h, Math.min(contentBottom(doc, w), snap.docHeight * 1.03));
   iframe.style.height = h + 'px'; wrap.style.width = w + 'px'; wrap.style.height = h + 'px';
   wrap.style.display = 'block'; $('empty').hidden = true;
