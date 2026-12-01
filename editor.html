@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Manual Design · Editor</title>
+<link rel="stylesheet" href="/src/editor/editor.css" />
+</head>
+<body>
+  <header id="bar">
+    <strong>Manual Design</strong>
+    <form id="captureForm"><input id="url" type="url" placeholder="https://getcultiva.com" required /><button id="captureBtn" type="submit">Capture</button></form>
+    <button id="loginBtn" title="Open a browser window to sign in first, then capture the page it shows">Sign in first…</button>
+    <select id="snapshots" title="Saved snapshots"><option value="">Saved snapshots…</option></select>
+    <span class="sep"></span>
+    <button id="camBtn">Start camera</button>
+    <button id="calBtn" disabled>Calibrate</button>
+    <span class="sep"></span>
+    <button id="parentBtn" title="Select the parent element ( [ )">Parent</button>
+    <button id="hideBtn" title="Hide the selected element (H)">Hide</button>
+    <button id="snapBtn" class="on" title="Snap to edges, centres, spacing, grid (hold Alt to bypass)">Snap</button>
+    <button id="lockBtn" class="on" title="Lock straight drags to one axis">Axis lock</button>
+    <button id="undoBtn" title="Undo (Ctrl+Z)">Undo</button>
+    <button id="redoBtn" title="Redo (Ctrl+Shift+Z)">Redo</button>
+    <button id="resetBtn" title="Remove all edits">Reset</button>
+    <span class="sep"></span>
+    <button id="exportBtn" title="Download the edited page as HTML">Export HTML</button>
+    <button id="editsBtn" title="Download the list of edits as JSON">Export edits</button>
+  </header>
+  <div id="status">Paste a URL and press Capture, or pick a saved snapshot. Mouse works right away; Start camera for hands.</div>
+
+  <main id="stage">
+    <div id="frameWrap">
+      <iframe id="page" sandbox="allow-same-origin" title="Snapshot"></iframe>
+      <div id="ov">
+        <div id="hoverBox"></div>
+        <div id="selBox"><div class="h" data-h="nw"></div><div class="h" data-h="n"></div><div class="h" data-h="ne"></div><div class="h" data-h="e"></div><div class="h" data-h="se"></div><div class="h" data-h="s"></div><div class="h" data-h="sw"></div><div class="h" data-h="w"></div></div>
+        <div id="tag"></div>
+        <svg id="guides"></svg>
+      </div>
+    </div>
+    <div id="empty"><h2>Edit any website by hand</h2><p>Capture a page, then pinch (or click) an element to grab it. Move it, resize it from the handles, or pinch with both hands to scale. Nothing reflows: it's free-form.</p></div>
+  </main>
+
+  <div id="ring"><div id="ringFill"></div></div>
+  <aside id="preview"><video id="video" muted playsinline></video><canvas id="overlay"></canvas><div id="hud"></div></aside>
+  <div id="calib" hidden><div class="card"><h2 id="calibTitle"></h2><p id="calibText"></p><div class="bar"><div id="calibBar"></div></div></div></div>
+  <footer id="help"><b>Grab</b> pinch / click · <b>Fine</b> other hand open or Shift · <b>Scale</b> pinch both hands · <b>Text size</b> drag a corner (Ctrl: box only) · <b>Parent</b> [ · <b>Nudge</b> arrows · <b>Free place</b> Alt · <b>Buttons</b> point and pinch</footer>
+  <script type="module" src="/src/editor/app.ts"></script>
+</body>
+</html>

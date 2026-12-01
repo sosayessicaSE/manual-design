@@ -1,0 +1,8 @@
+body{margin:0;font:14px system-ui;display:flex;background:#f4f3ef url("bg.svg")}
+.side{width:200px;background:#1d2b24;color:#fff;min-height:100vh;padding:20px;box-sizing:border-box}
+.side a{display:block;color:#cfe;padding:6px 0}
+main{flex:1;padding:24px}
+header{display:flex;justify-content:space-between;align-items:center}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:16px 0}
+.card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 1px 2px #0002}
+@media (max-width: 600px){ .kpis{grid-template-columns:1fr} }

@@ -9,13 +9,15 @@
     "test": "vitest run",
     "postinstall": "node scripts/copy-wasm.mjs",
     "bench": "tsx scripts/bench.ts",
-    "replay": "tsx scripts/replay.ts"
+    "replay": "tsx scripts/replay.ts",
+    "capture": "tsx scripts/capture.ts"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "playwright-core": "^1.63.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",

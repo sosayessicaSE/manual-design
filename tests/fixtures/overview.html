@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Overview · Fixture</title>
+<link rel="stylesheet" href="fixture.css">
+<style>.kpi strong{font-size:28px;display:block}</style>
+</head><body>
+<nav class="side"><div class="logo">Acme</div><a href="/overview" class="active">Overview</a><a href="/people">People</a></nav>
+<main>
+  <header><h1>Overview</h1><button onclick="alert(1)">Invite</button></header>
+  <section class="kpis">
+    <div class="kpi card"><span>Engagement</span><strong>82%</strong></div>
+    <div class="kpi card"><span>Recognitions</span><strong>146</strong></div>
+    <div class="kpi card"><span>Pulses</span><strong>12</strong></div>
+  </section>
+  <section class="card chart"><h2>Trend</h2><img src="dot.svg" alt="trend chart" width="300" height="80"><canvas id="c" width="120" height="40"></canvas></section>
+  <input value="typed" id="q">
+</main>
+<script>document.getElementById('c').getContext('2d').fillRect(0,0,60,40); document.getElementById('q').value='live value';</script>
+</body></html>
