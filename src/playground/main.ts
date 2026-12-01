@@ -37,7 +37,8 @@ addEventListener('resize', () => engine.resize(innerWidth, innerHeight));
 // ---------- board model
 interface Box { el: HTMLDivElement; x: number; y: number; w: number; h: number }
 let boxes: Box[] = [];
-let grab: { box: Box; dx: number; dy: number; w0: number; h0: number; cx: number; cy: number; label: HTMLDivElement; src: Src } | null = null;
+// px/py: last pointer position applied to this drag (board coords)
+let grab: { box: Box; dx: number; dy: number; w0: number; h0: number; cx: number; cy: number; px: number; py: number; label: HTMLDivElement; src: Src } | null = null;
 let selected: Box | null = null;
 const toBoard = (x: number, y: number) => { const r = board.getBoundingClientRect(); return { x: x - r.left, y: y - r.top }; };
 
@@ -100,21 +101,22 @@ function renderResults() {
 
 // ---------- unified pointer handlers (mouse and hand behave identically)
 function down(cx: number, cy: number, src: Src) {
+  if (grab) return; // one drag at a time: the mouse can't steal a hand drag, or the other way round
   const { x, y } = toBoard(cx, cy); moved = false;
   if (mode === 'target' && target) { record('target', src, Math.hypot(x - target.x, y - target.y), { target: { x: target.x, y: target.y }, hit: { x, y } }); nextTrial(); return; }
   const b = hit(x, y); selected = b;
   if (!b) return;
   boxes.splice(boxes.indexOf(b), 1); boxes.push(b); board.appendChild(b.el); // bring to front
   const label = document.createElement('div'); label.className = 'coords'; board.appendChild(label);
-  grab = { box: b, dx: x - b.x, dy: y - b.y, w0: b.w, h0: b.h, cx: b.x + b.w / 2, cy: b.y + b.h / 2, label, src };
+  grab = { box: b, dx: x - b.x, dy: y - b.y, w0: b.w, h0: b.h, cx: b.x + b.w / 2, cy: b.y + b.h / 2, px: x, py: y, label, src };
   const r = board.getBoundingClientRect();
   snapper.begin(boxes.filter(o => o !== b).map(o => ({ x: o.x, y: o.y, w: o.w, h: o.h })), { x: 0, y: 0, w: r.width, h: r.height });
   axisLock.begin(b.x, b.y);
   b.el.classList.add('grabbed'); updateLabel();
 }
-function move(cx: number, cy: number) {
-  if (!grab) return; const { x, y } = toBoard(cx, cy);
-  const b = grab.box;
+function move(cx: number, cy: number, src: Src) {
+  if (!grab || grab.src !== src) return; const { x, y } = toBoard(cx, cy);
+  const b = grab.box; grab.px = x; grab.py = y;
   // raw position -> axis lock -> snapping. Alt bypasses both; the drag test measures raw precision.
   const bypass = altDown || mode === 'drag';
   const locked = axisLock.apply(x - grab.dx, y - grab.dy, { bypass });
@@ -129,9 +131,19 @@ function scale(f: number) {
   const sized = snapper.snapSize(grab.w0 * s, grab.h0 * s, { fine: fineNow(), bypass: altDown });
   b.w = Math.round(sized.w); b.h = Math.round(sized.h); b.x = cx - b.w / 2; b.y = cy - b.h / 2; place(b); updateLabel();
 }
-function scaleEnd() { if (grab) { grab.w0 = grab.box.w; grab.h0 = grab.box.h; } }
-function up(src: Src) {
+function scaleEnd() {
   if (!grab) return; const b = grab.box;
+  grab.w0 = b.w; grab.h0 = b.h;
+  // the box was resized around its centre: re-anchor the grab offset and the axis lock to the new
+  // top-left, otherwise the next move snaps the old top-left back under the pointer (a visible jump)
+  grab.dx = grab.px - b.x; grab.dy = grab.py - b.y;
+  axisLock.begin(b.x, b.y);
+}
+/** `at`: final pointer position (screen px), e.g. the hand engine's rewound release point. */
+function up(src: Src, at?: { x: number; y: number }) {
+  if (!grab || grab.src !== src) return;
+  if (at) { const p = toBoard(at.x, at.y); if (Math.abs(p.x - grab.px) > 0.01 || Math.abs(p.y - grab.py) > 0.01) move(at.x, at.y, src); }
+  const b = grab.box;
   b.el.classList.remove('grabbed'); grab.label.remove(); snapper.end(); clearGuides();
   b.x = Math.round(b.x); b.y = Math.round(b.y); place(b);
   if (mode === 'drag' && goal && moved) { record('drag', src, Math.hypot(b.x - goal.x, b.y - goal.y), { goal: { x: goal.x, y: goal.y }, placed: { x: b.x, y: b.y } }); grab = null; setTimeout(nextTrial, 350); return; }
@@ -170,14 +182,16 @@ function hover(cx: number, cy: number) {
 
 // ---------- mouse (Shift = fine adjust, same factor as hands)
 let mouse: { x: number; y: number; lx: number; ly: number } | null = null;
-board.addEventListener('pointerdown', e => { board.setPointerCapture(e.pointerId); mouse = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY }; down(e.clientX, e.clientY, 'mouse'); });
+board.addEventListener('pointerdown', e => { if (e.button !== 0) return; board.setPointerCapture(e.pointerId); mouse = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY }; down(e.clientX, e.clientY, 'mouse'); });
 board.addEventListener('pointermove', e => {
   if (!mouse) { hover(e.clientX, e.clientY); return; }
   const k = e.shiftKey ? engine.s.fineFactor : 1;
   mouse.x += (e.clientX - mouse.lx) * k; mouse.y += (e.clientY - mouse.ly) * k; mouse.lx = e.clientX; mouse.ly = e.clientY;
-  move(mouse.x, mouse.y);
+  move(mouse.x, mouse.y, 'mouse');
 });
-board.addEventListener('pointerup', () => { mouse = null; up('mouse'); });
+const mouseUp = () => { if (!mouse) return; mouse = null; up('mouse'); };
+board.addEventListener('pointerup', mouseUp);
+board.addEventListener('pointercancel', mouseUp); // e.g. touch gesture taken over by the browser
 addEventListener('keydown', e => {
   if (e.key === 'Shift') { engine.forceFine = true; shiftDown = true; }
   if (e.key === 'Alt') { altDown = true; e.preventDefault(); }
@@ -203,8 +217,8 @@ function onFrame(f: HandFrame) {
   if (recorder) for (const ev of s.events) recorder.mark(f.t, ev.type, { x: Math.round(ev.x), y: Math.round(ev.y) });
   for (const ev of s.events) {
     if (ev.type === 'down') down(ev.x, ev.y, 'hand');
-    else if (ev.type === 'move') move(ev.x, ev.y);
-    else if (ev.type === 'up') up('hand');
+    else if (ev.type === 'move') move(ev.x, ev.y, 'hand');
+    else if (ev.type === 'up') up('hand', ev); // engine rewinds the release point to before the fingers opened
     else if (ev.type === 'scale') scale(ev.scale!);
     else if (ev.type === 'scale-end') scaleEnd();
   }
@@ -234,6 +248,7 @@ $('start').onclick = async () => {
   if (provider) { stopRecording(); provider.stop(); provider = null; $('start').textContent = 'Start camera'; $<HTMLButtonElement>('recordBtn').disabled = true; ring.style.display = 'none'; $('preview').style.display = 'none'; return; }
   const src = $<HTMLSelectElement>('source').value;
   status('Starting… (first load downloads the hand model, ~8 MB)');
+  const startBtn = $<HTMLButtonElement>('start'); startBtn.disabled = true; // a second click would open a second camera
   try {
     const p = src === 'leap' ? new LeapProvider() : new MediaPipeProvider();
     await p.start(onFrame);
@@ -242,6 +257,7 @@ $('start').onclick = async () => {
     $('preview').style.display = 'block';
     status(`${p.name} running. Calibrate once for best precision.`);
   } catch (e: any) { status('Could not start: ' + (e?.message ?? e)); }
+  finally { startBtn.disabled = false; }
 };
 
 // ---------- calibration

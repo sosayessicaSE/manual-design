@@ -44,6 +44,12 @@ export class Recorder {
 export function parseRecording(json: string | unknown): Recording {
   const r = (typeof json === 'string' ? JSON.parse(json) : json) as Recording;
   if (r?.format !== 'manual-design-hands' || r.version !== 1 || !Array.isArray(r.frames)) throw new Error('Not a Manual Design hand recording');
+  // reject malformed frames up front, so replay can't crash halfway on a missing landmark
+  for (const f of r.frames) {
+    if (typeof f?.t !== 'number' || !Array.isArray(f.hands)) throw new Error('Damaged hand recording (bad frame)');
+    for (const h of f.hands) if (!Array.isArray(h?.i) || h.i.length !== 63 || !Array.isArray(h.w) || (h.w.length !== 63 && h.w.length !== 0)) throw new Error('Damaged hand recording (bad hand landmarks)');
+  }
+  if (!Array.isArray(r.marks)) r.marks = [];
   return r;
 }
 

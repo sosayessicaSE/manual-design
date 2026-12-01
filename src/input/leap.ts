@@ -18,9 +18,12 @@ export class LeapProvider implements InputProvider {
       ws.onopen = () => { ws.send(JSON.stringify({ enableGestures: false })); ws.send(JSON.stringify({ background: true })); resolve(); };
       ws.onerror = () => reject(new Error('Could not reach the Ultraleap tracking service on ' + this.url));
       ws.onmessage = ev => {
-        const d = JSON.parse(ev.data);
-        if (!d.hands) return;
-        const hands: Hand[] = d.hands.map((h: any) => toHand(h, d.pointables.filter((p: any) => p.handId === h.id)));
+        let d: any;
+        try { d = JSON.parse(ev.data); } catch { return; }
+        if (!Array.isArray(d?.hands)) return;
+        const pointables: any[] = Array.isArray(d.pointables) ? d.pointables : [];
+        // a hand with missing finger joints would crash the gesture engine, so skip it
+        const hands = d.hands.map((h: any) => toHand(h, pointables.filter(p => p.handId === h.id))).filter((h: Hand | null): h is Hand => !!h);
         onFrame({ t: performance.now(), hands });
       };
     });
@@ -30,7 +33,7 @@ export class LeapProvider implements InputProvider {
 
 // Interaction box (mm) mapped to 0..1 image space.
 const X = [-180, 180], Y = [80, 420];
-function toHand(h: any, fingers: any[]): Hand {
+function toHand(h: any, fingers: any[]): Hand | null {
   const world: Vec3[] = new Array(21);
   const mm = (p: number[]) => ({ x: p[0] / 1000, y: -p[1] / 1000, z: p[2] / 1000 });
   world[0] = mm(h.wrist ?? h.palmPosition);
@@ -41,6 +44,7 @@ function toHand(h: any, fingers: any[]): Hand {
       : [f.mcpPosition, f.pipPosition, f.dipPosition, f.btipPosition ?? f.tipPosition];
     joints.forEach((j: number[], k: number) => { world[base + k] = mm(j); });
   }
+  for (let k = 0; k < 21; k++) if (!world[k]) return null;
   const image = world.map(p => ({
     x: (p.x * 1000 - X[0]) / (X[1] - X[0]),
     y: 1 - (-p.y * 1000 - Y[0]) / (Y[1] - Y[0]),
