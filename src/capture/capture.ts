@@ -54,7 +54,7 @@ export async function snapshotPage(page: Page, opts: CaptureOptions = {}): Promi
   const url = page.url();
   // bundlers (esbuild/tsx) may wrap functions with a __name helper that doesn't exist in the page
   await page.evaluate('globalThis.__name = globalThis.__name || ((f) => f)');
-  // flatten a copy of the live page: run in the page, which mutates its DOM (static snapshot)
+  // flatten a copy of the live page (the page itself is left untouched)
   const res = await page.evaluate(flattenInPage);
   let html = res.html;
   if (opts.inlineImages !== false) {
@@ -114,11 +114,8 @@ export class InteractiveCapture {
     if (!this.context) throw new Error('No capture browser is open');
     const pages = this.context.pages(); const page = pages[pages.length - 1];
     if (!page) throw new Error('The capture browser has no open page');
-    // snapshot a copy in a new tab so the user's live page isn't modified
-    const html = await page.content(); void html;
-    const snap = await snapshotPage(page, opts);
-    await page.reload().catch(() => {}); // restore the live page after flattening
-    return snap;
+    // flattenInPage works on a copy of the DOM, so the signed-in page stays as it is
+    return snapshotPage(page, opts);
   }
   async close() { await this.context?.close(); this.context = undefined; }
 }

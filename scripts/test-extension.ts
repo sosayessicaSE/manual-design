@@ -1,0 +1,139 @@
+/**
+ * End-to-end check of the browser extension in a real Chromium (npm run test:extension).
+ * Serves a fixture "signed-in" page, clicks "Design this page" (through the service worker's
+ * capture function), and checks: the live page is untouched, sign-in-only images are inlined,
+ * the editor opens the page, edits are kept in IndexedDB, and Save uploads to the app's capture API.
+ */
+import { chromium } from 'playwright-core';
+import http from 'node:http';
+import { readFileSync, writeFileSync, mkdtempSync, cpSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+// A test copy of the built extension. A real toolbar click grants activeTab on that tab; a script
+// can't click the toolbar, so the copy gets host access to the fixture server instead.
+const EXT = mkdtempSync(path.join(tmpdir(), 'md-ext-build-'));
+cpSync(path.resolve('dist-extension'), EXT, { recursive: true });
+const manifest = JSON.parse(readFileSync(path.join(EXT, 'manifest.json'), 'utf8'));
+manifest.host_permissions = ['http://127.0.0.1/*'];
+writeFileSync(path.join(EXT, 'manifest.json'), JSON.stringify(manifest));
+const FIX = path.resolve('tests/fixtures');
+const exe = process.env.MD_CHROMIUM_PATH || (process.platform === 'linux' ? '/opt/pw-browsers/chromium' : undefined);
+let failures = 0;
+const check = (ok: boolean, what: string) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) failures++; };
+
+// --- fixture site: overview page + an image that needs the session cookie
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+const site = http.createServer((req, res) => {
+  const url = new URL(req.url!, 'http://x');
+  if (url.pathname === '/private.png') {
+    if (!/session=ok/.test(req.headers.cookie ?? '')) { res.statusCode = 403; return res.end('sign in'); }
+    res.setHeader('content-type', 'image/png'); return res.end(PNG);
+  }
+  if (url.pathname === '/overview') {
+    const html = readFileSync(path.join(FIX, 'overview.html'), 'utf8').replace('<input value="typed" id="q">', '<input value="typed" id="q"><input type="password" id="pw" value="hunter2"><img id="priv" src="/private.png" width="40" height="40" alt="avatar"><div style="height:2000px"></div>');
+    res.setHeader('content-type', 'text/html'); return res.end(html);
+  }
+  const f = path.join(FIX, path.basename(url.pathname));
+  try { const body = readFileSync(f); res.setHeader('content-type', f.endsWith('.css') ? 'text/css' : f.endsWith('.svg') ? 'image/svg+xml' : 'application/octet-stream'); res.end(body); }
+  catch { res.statusCode = 404; res.end(); }
+});
+// --- mock Manual Design app (the capture API the extension saves to)
+const received: any[] = [];
+const app = http.createServer(async (req, res) => {
+  res.setHeader('access-control-allow-origin', '*'); res.setHeader('access-control-allow-headers', 'content-type'); res.setHeader('access-control-allow-methods', 'POST, PUT');
+  if (req.method === 'OPTIONS') return res.end();
+  const chunks: Buffer[] = []; for await (const c of req) chunks.push(c as Buffer);
+  received.push({ method: req.method, path: req.url, origin: req.headers.origin, body: JSON.parse(Buffer.concat(chunks).toString() || '{}') });
+  res.setHeader('content-type', 'application/json');
+  if (req.method === 'POST' && req.url === '/api/captures') return res.end(JSON.stringify({ id: 'abc123', editorUrl: '/editor.html?capture=abc123' }));
+  res.end(JSON.stringify({ ok: true }));
+});
+await new Promise<void>(r => site.listen(0, '127.0.0.1', r));
+await new Promise<void>(r => app.listen(0, '127.0.0.1', r));
+const SITE = `http://127.0.0.1:${(site.address() as any).port}`, APP = `http://127.0.0.1:${(app.address() as any).port}`;
+
+const ctx = await chromium.launchPersistentContext(mkdtempSync(path.join(tmpdir(), 'md-ext-')), {
+  executablePath: exe, headless: true, viewport: { width: 1280, height: 800 },
+  args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
+});
+try {
+  const page = await ctx.newPage();
+  let [sw] = ctx.serviceWorkers(); if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: 15000 });
+  const extId = new URL(sw.url()).host;
+  await ctx.addCookies([{ name: 'session', value: 'ok', url: SITE }]);
+
+  await page.goto(SITE + '/overview');
+  await page.evaluate(() => scrollTo(0, 300));
+  const before = await page.evaluate(() => document.documentElement.outerHTML);
+
+  const editorP = ctx.waitForEvent('page', { timeout: 20000 }); editorP.catch(() => {});
+  // what a toolbar click does (activeTab can't be granted by a synthetic click, so call it directly)
+  const name = await sw.evaluate(async (u: string) => {
+    const [tab] = await chrome.tabs.query({ url: u + '/*' });
+    return (globalThis as any).__mdCaptureTab(tab);
+  }, SITE);
+  check(typeof name === 'string' && name.startsWith('127.0.0.1-overview-'), `captured into IndexedDB as "${name}"`);
+
+  const after = await page.evaluate(() => document.documentElement.outerHTML.replace(/<div id="__manual_design_toast__"[^>]*>.*?<\/div>/, ''));
+  check(after === before, 'live page DOM is unchanged after capture');
+  check(await page.evaluate(() => !!document.querySelector('canvas#c') && (document.getElementById('q') as HTMLInputElement).value === 'live value'), 'live canvas and typed input are untouched');
+  check(await page.evaluate(() => scrollY) === 300, 'scroll position restored');
+
+  const editor = await editorP;
+  await editor.waitForLoadState();
+  check(editor.url().startsWith(`chrome-extension://${extId}/editor.html?s=`), 'editor opened from the extension');
+  await editor.waitForFunction(() => !!(window as any).__md?.doc?.querySelector('h1'), null, { timeout: 15000 });
+  const info = await editor.evaluate(() => {
+    const md = (window as any).__md; const d: Document = md.doc;
+    return {
+      h1: d.querySelector('h1')?.textContent, elements: md.snap.elements.length, source: md.snap.source,
+      input: d.getElementById('q')?.getAttribute('value'), pw: d.getElementById('pw')?.getAttribute('value'),
+      canvasImg: !!d.querySelector('img[src^="data:image/png"][data-md-id]'), scripts: d.querySelectorAll('script').length,
+      priv: d.getElementById('priv')?.getAttribute('src')?.slice(0, 22), invite: d.querySelector('button')?.getAttribute('onclick'),
+      captureHidden: (document.getElementById('captureForm') as HTMLElement).hidden, sendShown: !(document.getElementById('sendBtn') as HTMLElement).hidden,
+      viewport: md.snap.viewport,
+    };
+  });
+  check(info.h1 === 'Overview' && info.elements > 10, `editor shows the page (${info.elements} elements)`);
+  check(info.source === 'extension' && info.viewport.w === 1280, 'snapshot keeps the tab\'s real viewport width');
+  check(info.input === 'live value', 'typed input value is frozen into the copy');
+  check(info.pw === null, 'password field value is not copied');
+  check(info.canvasImg, 'canvas drawn content is kept as an image');
+  check(info.scripts === 0 && info.invite === null, 'scripts and inline handlers are stripped');
+  check(info.priv === 'data:image/png;base64,', 'image that needs the sign-in cookie is inlined');
+  check(info.captureHidden && info.sendShown, 'extension toolbar: no server capture, shows Save to Manual Design');
+
+  // move the h1 by 40px with the shared drag pipeline, then check IndexedDB has the edit
+  await editor.evaluate(async () => {
+    const md = (window as any).__md; const d: Document = md.doc;
+    const ifr = document.getElementById('page')!.getBoundingClientRect(); const r = d.querySelector('h1')!.getBoundingClientRect();
+    const sc = ifr.width / d.documentElement.clientWidth;
+    const x = ifr.left + (r.left + r.width / 2) * sc, y = ifr.top + (r.top + r.height / 2) * sc;
+    md.down(x, y, 'mouse'); for (let i = 1; i <= 10; i++) md.move(x + 4 * i * sc, y, 'mouse'); md.up('mouse');
+    await new Promise(r => setTimeout(r, 600));
+  });
+  const saved = await editor.evaluate((n: string) => (window as any).__md.backend.getEdits(n), name);
+  check(saved.edits.length === 1 && saved.edits[0].tx > 20 && saved.edits[0].ty === 0, `edit kept in this browser (moved ${Math.round(saved.edits[0]?.tx)}px right)`);
+  check(received.length === 0, 'nothing was sent anywhere before saving');
+
+  const sent = await editor.evaluate(async (server: string) => { const md = (window as any).__md; return md.sendToApp(md.snap, md.editsDoc(), server); }, APP);
+  check(sent.editorUrl === APP + '/editor.html?capture=abc123', 'Save returns the app\'s editor link');
+  const post = received.find(r => r.method === 'POST'), put = received.find(r => r.method === 'PUT');
+  check(post?.path === '/api/captures' && post.body.snapshot?.format === 'manual-design-snapshot', 'Save uploads the snapshot to POST /api/captures');
+  check(put?.path === '/api/captures/abc123/edits' && put.body.edits.length === 1, 'Save uploads the edits to PUT /api/captures/:id/edits');
+
+  // restricted page: friendly error, no editor tab
+  const blank = await ctx.newPage(); await blank.goto('chrome://version'); await blank.bringToFront();
+  const err = await sw.evaluate(async () => { const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }); try { await (globalThis as any).__mdCaptureTab(tab); return ''; } catch (e: any) { return e.message; } });
+  check(/can't be captured/.test(err), 'browser pages give a clear error');
+
+  check(/'wasm-unsafe-eval'/.test(manifest.content_security_policy?.extension_pages ?? ''), 'extension CSP lets MediaPipe compile its WASM (camera)');
+  // camera page assets are bundled (MediaPipe WASM must load from the extension, not a CDN)
+  const wasm = await editor.evaluate(async () => (await fetch('/mediapipe/wasm/vision_wasm_internal.wasm')).ok);
+  check(wasm, 'MediaPipe WASM is bundled in the extension');
+} finally {
+  await ctx.close(); site.close(); app.close();
+}
+console.log(failures ? `\n${failures} check(s) failed` : '\nAll extension checks passed');
+process.exit(failures ? 1 : 0);

@@ -10,12 +10,15 @@
     "postinstall": "node scripts/copy-wasm.mjs",
     "bench": "tsx scripts/bench.ts",
     "replay": "tsx scripts/replay.ts",
-    "capture": "tsx scripts/capture.ts"
+    "capture": "tsx scripts/capture.ts",
+    "build:extension": "vite build -c vite.extension.config.ts",
+    "test:extension": "npm run build:extension && tsx scripts/test-extension.ts"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "devDependencies": {
+    "@types/chrome": "^0.3.9",
     "@types/node": "^26.6.11",
     "playwright-core": "^1.63.0",
     "tsx": "^4.23.15",

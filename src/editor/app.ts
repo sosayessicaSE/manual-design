@@ -10,6 +10,8 @@ import { Snapper, DEFAULT_SNAP, SnapSettings, SnapResult, Rect } from './snap';
 import { AxisLock, DEFAULT_AXIS_LOCK, AxisLockSettings } from './axisLock';
 import { applyEdit, Edit, EditStore, sameEdit } from './edits';
 import type { Snapshot } from '../capture/capture';
+import { api, createStore } from './storage';
+import { getServer, requestServerAccess, sendToApp } from '../extension/send';
 
 type Src = 'hand' | 'mouse';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -35,21 +37,24 @@ let snap: Snapshot | null = null, snapName = '';
 let doc: Document | null = null;
 let scale = 1;
 const store = new EditStore();
+/** Local server (npm run dev) or, in the browser extension, this browser's own storage. */
+const backend = createStore();
 
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(path, { ...init, headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) } });
-  const j = await r.json(); if (!r.ok) throw new Error(j.error ?? r.statusText); return j as T;
-}
 async function refreshList(select?: string) {
-  const list = await api<{ name: string }[]>('/api/snapshots').catch(() => []);
+  const list = await backend.list().catch(() => []);
   const sel = $<HTMLSelectElement>('snapshots');
-  sel.innerHTML = '<option value="">Saved snapshots…</option>' + list.map(s => `<option value="${s.name}">${s.name}</option>`).join('');
+  sel.innerHTML = '<option value="">Saved snapshots…</option>';
+  for (const s of list) {
+    const o = document.createElement('option'); o.value = s.name;
+    o.textContent = s.title && s.capturedAt ? `${s.title.slice(0, 50)} · ${new Date(s.capturedAt).toLocaleString()}` : s.name;
+    sel.appendChild(o);
+  }
   if (select) sel.value = select;
 }
 async function open(name: string) {
   status('Opening ' + name + '…');
-  snap = await api<Snapshot>('/api/snapshots/' + encodeURIComponent(name)); snapName = name;
-  const saved = await api<{ edits: Edit[] }>('/api/edits/' + encodeURIComponent(name)).catch(() => ({ edits: [] }));
+  snap = await backend.get(name); snapName = name;
+  const saved = await backend.getEdits(name).catch(() => ({ edits: [] as Edit[] }));
   await new Promise<void>(res => { iframe.onload = () => res(); iframe.srcdoc = snap!.html; });
   doc = iframe.contentDocument!;
   // a static, non-scrolling document exactly the captured width: no responsive reflow
@@ -248,8 +253,9 @@ function drawGuides(res: SnapResult | null, lockAxis: 'x' | 'y' | null) {
 let saveTimer = 0;
 function persist() {
   clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(() => { if (snapName) api('/api/edits/' + encodeURIComponent(snapName), { method: 'PUT', body: JSON.stringify({ snapshot: snapName, url: snap?.url, updatedAt: new Date().toISOString(), edits: describeEdits() }) }).catch(e => status('Could not save edits: ' + e.message)); }, 300);
+  saveTimer = window.setTimeout(() => { if (snapName) backend.putEdits(snapName, editsDoc()).catch(e => status('Could not save edits: ' + e.message)); }, 300);
 }
+function editsDoc() { return { snapshot: snapName, url: snap?.url, updatedAt: new Date().toISOString(), edits: describeEdits() }; }
 function describeEdits() {
   return store.all().map(e => {
     const el = byId(e.id); const orig = snap?.elements.find(x => x.id === e.id);
@@ -432,7 +438,24 @@ $('exportBtn').onclick = () => {
 };
 $('editsBtn').onclick = () => download(`${snapName}.edits.json`, JSON.stringify({ snapshot: snapName, url: snap?.url, edits: describeEdits() }, null, 2), 'application/json');
 
+// ---------- browser extension mode: no capture server; pages arrive from the toolbar button
+if (backend.kind === 'local') {
+  $('captureForm').hidden = true; $('loginBtn').hidden = true; $('sendBtn').hidden = false;
+  $('empty').querySelector('p')!.textContent = 'Open any page (signed-in pages and localhost work too) and click the Manual Design button in the toolbar, or press Alt+Shift+D. The page stays in this browser until you press Save to Manual Design.';
+  status('Pick a saved page, or use "Design this page" on any tab. Mouse works right away; Start camera for hands.');
+  $('sendBtn').onclick = async () => {
+    if (!snap) { status('Open a page first.'); return; }
+    const server = getServer();
+    // permission prompts need the click's user gesture, so ask before anything slow
+    if (!(await requestServerAccess(server).catch(() => false))) { status(`Not saved: access to ${server} was not allowed.`); return; }
+    const btn = $<HTMLButtonElement>('sendBtn'); btn.disabled = true; status(`Saving to ${server}…`);
+    try { const r = await sendToApp(snap, editsDoc(), server); status(`Saved to Manual Design. Opening ${r.editorUrl}`); window.open(r.editorUrl, '_blank'); }
+    catch (e: any) { status('Save failed: ' + e.message + ' (change the address in the extension\'s options)'); }
+    finally { btn.disabled = false; }
+  };
+}
+
 syncToggles();
 refreshList().then(() => { const q = new URLSearchParams(location.search).get('s'); if (q) open(q).catch(e => status(e.message)); });
-(window as any).__md = { open, store, get doc() { return doc; }, down, move, up, scaleBy, scaleEnd }; // test hook
+(window as any).__md = { open, store, backend, editsDoc, sendToApp, get snap() { return snap; }, get doc() { return doc; }, down, move, up, scaleBy, scaleEnd }; // test hook
 export type { GestureState };

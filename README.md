@@ -34,6 +34,26 @@ real HTML (not a screenshot) in `snapshots/<name>.json`, with scripts removed an
 
 Edits are absolute: an element moves or resizes without pushing the rest of the page around.
 
+## Browser extension: "Design this page" (`src/extension`)
+
+Captures the tab you're looking at, exactly as you see it: pages behind a sign-in, `localhost` and dev builds,
+typed form values, canvas drawings. The page opens in the same editor, bundled inside the extension, and stays
+in the browser (IndexedDB) until you press **Save to Manual Design**.
+
+```bash
+npm run build:extension   # -> dist-extension/
+```
+
+In Chrome or Edge open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and pick `dist-extension`.
+Then on any page click the Manual Design toolbar button, right-click → **Design this page**, or press **Alt+Shift+D**.
+
+- Uses `activeTab`: no access to any site until you click the button on it. Your page is not changed or reloaded; the scroll position comes back after the capture.
+- Password field values are never copied. Images that need your sign-in are read from inside the page and inlined.
+- **Save to Manual Design** uploads the snapshot and its edits to the app's capture API (`POST /api/captures`, `PUT /api/captures/:id/edits`) and opens it there. The address defaults to `http://localhost:5173` and is set in the extension's options. Chrome asks once for access to that address.
+- **Export HTML** and **Export edits** work offline, straight from the extension.
+- Browser pages (`chrome://`, the Web Store) can't be captured. For `file://` pages, turn on "Allow access to file URLs" for the extension.
+- `npm run test:extension` builds it and runs 21 checks in a real Chromium (capture of a signed-in fixture page, live page untouched, editor, IndexedDB edits, Save upload).
+
 ## Gestures
 
 | Action | Gesture |

@@ -4,6 +4,7 @@
 html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; overflow:hidden; }
 #bar { position:fixed; inset:0 0 auto 0; height:48px; display:flex; gap:6px; align-items:center; padding:0 12px; background:var(--card); border-bottom:1px solid var(--line); z-index:20; overflow-x:auto; white-space:nowrap; }
 #bar form { display:flex; gap:6px; }
+#snapshots { max-width:260px; text-overflow:ellipsis; }
 #url { width:260px; font:inherit; padding:6px 10px; border:1px solid var(--line); border-radius:8px; }
 .sep { width:1px; height:24px; background:var(--line); margin:0 2px; flex:none; }
 button, select { font:inherit; padding:6px 10px; border:1px solid var(--line); background:var(--card); border-radius:8px; cursor:pointer; flex:none; }

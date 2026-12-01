@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Manual Design · Options</title>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; margin: 20px; color: #111; max-width: 520px; }
+  label { display: block; font-weight: 600; margin-bottom: 4px; }
+  input { width: 100%; box-sizing: border-box; padding: 6px 8px; font: inherit; }
+  p { color: #555; } button { margin-top: 10px; padding: 6px 14px; font: inherit; }
+  #msg { margin-left: 8px; color: #067647; }
+</style>
+</head>
+<body>
+  <label for="server">Manual Design app address</label>
+  <input id="server" type="url" placeholder="http://localhost:5173" />
+  <p>Captured pages stay in this browser. They are only sent to this address when you press <b>Save to Manual Design</b> in the editor.</p>
+  <button id="save">Save</button><span id="msg"></span>
+  <script type="module" src="/src/extension/options.ts"></script>
+</body>
+</html>
