@@ -23,7 +23,7 @@ export interface CaptureStore {
 export const safeId = (s: string) => s.replace(/[^a-z0-9._-]+/gi, '-').replace(/^[-.]+|-+$/g, '').slice(0, 100);
 
 const ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';
-/** Readable but unguessable: `getcultiva.com-k3j9x2q8m4abq7`. The random part (~70 bits) is the access key. */
+/** Readable but unguessable: `example.com-k3j9x2q8m4abq7`. The random part (~70 bits) is the access key. */
 export function newCaptureId(url: string) {
   let host = 'page';
   try { host = new URL(url).hostname.replace(/^www\./, '') || 'page'; } catch {}

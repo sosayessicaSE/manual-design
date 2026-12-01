@@ -1,22 +1,48 @@
 # Manual Design
 
-Edit any website by hand: open it full-screen as an editable copy, then move, resize and
-scale elements with precise hand gestures (webcam) or the mouse. Claude connects through MCP
-to read the edited layout and turn it into code.
+[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 
-**Status:** paste-a-URL capture (local and cloud), the "Design this page" browser extension, the editor with mouse and hand gestures,
-snapping and axis lock, HTML and edits export, the MCP server that turns edits into code changes, and a playground to tune gesture precision.
+**Edit any live website by hand, then let Claude turn your edits into real code.**
+
+Open any page as an editable copy, move, resize and scale anything freely with the mouse or with
+precise hand gestures from your webcam, and hand the result to Claude through MCP. Claude gets a
+design brief per change (what moved, what it now lines up with, the exact CSS) and implements it in
+your codebase with real, responsive layout.
+
+What's in the box:
+
+- **Paste a URL** to capture any public page, locally or on a cloud capture server.
+- **"Design this page" browser extension** for pages behind a sign-in, `localhost` and dev builds.
+- **Editor** with mouse and hand gestures, snapping, alignment guides, axis lock, undo, HTML and edits export.
+- **MCP server** so Claude can open pages, read your edits and apply them to code.
+- **Gesture playground** with calibration, precision tests, hand-data recording and a benchmark.
+
+> Manual Design is early and moving fast. Expect rough edges, and please [open an issue](https://github.com/sosayessicaSE/manual-design/issues) when you hit one.
+
+## Contents
+
+- [Run it](#run-it)
+- [Edit a live website](#edit-a-live-website-editorhtml)
+- [From edits to code, with Claude](#from-edits-to-code-with-claude-srcmcp-srchandoff)
+- [Browser extension](#browser-extension-design-this-page-srcextension)
+- [Gestures](#gestures) and [how the precision works](#how-the-precision-works-srcgesture)
+- [Project layout](#project-layout)
+- [Contributing](#contributing)
+- [License](#license)
 
 ## Run it
 
-Requires Node 20+.
+Requires Node 20+ and, for local captures, Chrome or Edge installed. Hand gestures need a webcam
+(any built-in one works); everything also works with just the mouse.
 
 ```bash
+git clone https://github.com/sosayessicaSE/manual-design.git
+cd manual-design
 npm install
 npm run dev
 ```
 
-Open http://localhost:5173, paste a URL (for example `getcultiva.com`) and press **Open in editor**.
+Open http://localhost:5173, paste a URL (for example `example.com`) and press **Open in editor**.
 The gesture playground is at http://localhost:5173/playground.html: click **Start camera**, allow the webcam, then **Calibrate**.
 
 ### Cloud server
@@ -43,7 +69,7 @@ real HTML (not a screenshot) in `snapshots/<name>.json`, with scripts removed an
 - Each capture has its own link, `editor.html?capture=<id>`, so you can come back to it.
 - **Copy for Claude** copies the changes as instructions Claude can turn into code (see below). **Export HTML** downloads the edited page, **Export edits** the raw change list as JSON.
 - Pages behind a login (local mode only): **Sign in first…** opens a visible Chrome window with its own profile (`.capture-profile/`), you sign in, then press it again to capture.
-- From the terminal: `npm run capture -- https://getcultiva.com --width 1440`.
+- From the terminal: `npm run capture -- https://example.com --width 1440`.
 
 Edits are absolute: an element moves or resizes without pushing the rest of the page around.
 
@@ -74,7 +100,7 @@ Claude Desktop, `claude_desktop_config.json` (on Windows use `"command": "cmd", 
 { "mcpServers": { "manual-design": { "command": "npx", "args": ["tsx", "/path/to/manual-design/src/mcp/server.ts"] } } }
 ```
 
-Then say *"open getcultiva.com in Manual Design"*, rearrange the page, and say *"apply my changes"*.
+Then say *"open example.com in Manual Design"*, rearrange the page, and say *"apply my changes"*.
 
 | Tool | What it does |
 | --- | --- |
@@ -202,3 +228,34 @@ npm run bench
 ```
 
 Simulated hands with a MediaPipe-like noise model. Results and history: [docs/precision-benchmark.md](docs/precision-benchmark.md).
+
+## Project layout
+
+| Path | What lives there |
+| --- | --- |
+| `src/capture` | Turns a live page into an editable snapshot (flatten, CSS freezing, network guard for the cloud) |
+| `src/editor` | The editor app: selection, drag, resize, snapping, axis lock, undo, storage |
+| `src/gesture` | Gesture engine: pinch detection, filtering, calibration |
+| `src/input` | Input providers: MediaPipe webcam, recordings, Leap Motion |
+| `src/handoff` | Turns edits into a design brief for Claude |
+| `src/mcp` | MCP server and its HTTP client |
+| `src/server` | Capture server (local and cloud) and its API |
+| `src/extension` | "Design this page" browser extension |
+| `src/home`, `src/playground` | Home page and gesture playground |
+| `scripts` | CLI capture, benchmark, replay and extension tests |
+| `tests` | Vitest suites, fixtures and hand recordings |
+| `docs` | Capture format and HTTP API, precision benchmark history |
+
+## Contributing
+
+Contributions are welcome: bug reports, sites that capture badly, gesture tuning, new input devices,
+docs. Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests and how to send a pull request.
+For security problems, follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
+
+## License
+
+Copyright (C) 2026 Yessica Maitia and the Manual Design contributors.
+
+Manual Design is free software, licensed under the [GNU Affero General Public License v3.0](LICENSE)
+(`AGPL-3.0-only`). You can use, study, change and share it. If you run a modified version as a
+network service, you must offer its users the source code of your version.

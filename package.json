@@ -1,8 +1,8 @@
 {
   "name": "manual-design",
   "version": "1.0.0",
+  "private": true,
   "description": "Redesign any website by hand: paste a URL, then move and resize anything with your mouse or hand gestures.",
-  "main": "index.js",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
@@ -17,9 +17,18 @@
     "start": "tsx src/server/main.ts",
     "start:local": "tsx src/server/main.ts --local"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "keywords": [
+    "design",
+    "website-editor",
+    "hand-tracking",
+    "gestures",
+    "mediapipe",
+    "mcp",
+    "claude",
+    "browser-extension"
+  ],
+  "author": "Yessica Maitia (https://github.com/sosayessicaSE)",
+  "license": "AGPL-3.0-only",
   "devDependencies": {
     "@types/chrome": "^0.3.9",
     "@types/node": "^26.6.11",
@@ -34,5 +43,16 @@
     "playwright-core": "^1.63.0",
     "tsx": "^4.23.15"
   },
-  "type": "module"
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sosayessicaSE/manual-design.git"
+  },
+  "homepage": "https://github.com/sosayessicaSE/manual-design#readme",
+  "bugs": {
+    "url": "https://github.com/sosayessicaSE/manual-design/issues"
+  },
+  "engines": {
+    "node": ">=20"
+  }
 }

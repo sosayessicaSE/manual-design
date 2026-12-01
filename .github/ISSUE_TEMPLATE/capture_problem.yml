@@ -1,0 +1,41 @@
+name: Capture problem
+description: A page looks wrong or broken after capture
+labels: [capture]
+body:
+  - type: input
+    id: url
+    attributes:
+      label: Public URL
+      description: Only public pages. For pages behind a login, describe the site instead.
+      placeholder: https://example.com/pricing
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How did you capture it?
+      options:
+        - Paste a URL (local)
+        - Paste a URL (cloud server)
+        - Browser extension
+        - npm run capture
+        - MCP open_in_editor
+    validations:
+      required: true
+  - type: input
+    id: width
+    attributes:
+      label: Capture width
+      placeholder: "1440"
+  - type: textarea
+    id: diff
+    attributes:
+      label: What looks wrong?
+      description: Screenshots of the original next to the captured copy help a lot.
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: macOS 15, Edge 140, commit abc1234

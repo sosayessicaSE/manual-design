@@ -37,21 +37,21 @@ describe('capture API (cloud mode)', () => {
   });
 
   it('captures a pasted URL, then serves the snapshot and its edits', async () => {
-    const r = await post({ url: 'getcultiva.com' });
+    const r = await post({ url: 'example.com' });
     expect(r.status).toBe(201);
     const j = await r.json();
-    expect(s.calls.at(-1)).toBe('https://getcultiva.com');
-    expect(j.id).toMatch(/^getcultiva\.com-[a-z2-9]{14}$/);
+    expect(s.calls.at(-1)).toBe('https://example.com');
+    expect(j.id).toMatch(/^example\.com-[a-z2-9]{14}$/);
     expect(j.editorUrl).toBe('/editor.html?capture=' + j.id);
     const snap = await (await s.call('/api/captures/' + j.id)).json();
-    expect(snap).toMatchObject({ format: 'manual-design-snapshot', url: 'https://getcultiva.com' });
+    expect(snap).toMatchObject({ format: 'manual-design-snapshot', url: 'https://example.com' });
     expect(await (await s.call(`/api/captures/${j.id}/edits`)).json()).toEqual({ snapshot: j.id, edits: [] });
 
     const put = await s.call(`/api/captures/${j.id}/edits`, { method: 'PUT', body: JSON.stringify({ source: 'editor', edits: [{ id: 1, tx: 5 }] }), origin: s.base });
     expect(put.status).toBe(200);
     const edits = await (await s.call(`/api/edits/${j.id}`)).json(); // PR #4 alias
     expect(edits).toMatchObject({ snapshot: j.id, source: 'editor', edits: [{ id: 1, tx: 5 }] });
-    expect((await (await s.call(`/api/snapshots/${j.id}`)).json()).url).toBe('https://getcultiva.com');
+    expect((await (await s.call(`/api/snapshots/${j.id}`)).json()).url).toBe('https://example.com');
   });
 
   it('accepts an uploaded snapshot from an extension or a non-browser client', async () => {
@@ -66,14 +66,14 @@ describe('capture API (cloud mode)', () => {
   });
 
   it('refuses extensions starting server captures, and other websites entirely', async () => {
-    expect((await post({ url: 'https://getcultiva.com' }, 'chrome-extension://abc')).status).toBe(403);
-    expect((await post({ url: 'https://getcultiva.com' }, 'https://evil.example')).status).toBe(403);
+    expect((await post({ url: 'https://example.com' }, 'chrome-extension://abc')).status).toBe(403);
+    expect((await post({ url: 'https://example.com' }, 'https://evil.example')).status).toBe(403);
   });
 
   it('turns bad input into clear errors', async () => {
     expect(await (await post({ url: 'http://internal.example' })).json()).toMatchObject({ error: expect.stringMatching(/private or local/) });
     expect((await post({ url: '' })).status).toBe(400);
-    expect((await post({ url: 'https://getcultiva.com', width: 99999 })).status).toBe(400);
+    expect((await post({ url: 'https://example.com', width: 99999 })).status).toBe(400);
     expect((await post({ snapshot: { format: 'nope' } })).status).toBe(400);
     expect((await s.call('/api/captures/does-not-exist')).status).toBe(404);
     expect((await s.call('/api/captures/..%2F..%2Fetc')).status).toBe(404);

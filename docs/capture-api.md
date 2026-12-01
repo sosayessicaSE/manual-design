@@ -18,11 +18,11 @@ Types live in `src/capture/format.ts` (`Snapshot`, `EditsDoc`, `toSnapshot()`, `
 ```jsonc
 {
   "format": "manual-design-snapshot", "version": 1,
-  "url": "https://getcultiva.com/", "title": "Cultiva", "capturedAt": "2026-12-01T15:21:28.000Z",
+  "url": "https://example.com/", "title": "Example Domain", "capturedAt": "2026-12-01T15:21:28.000Z",
   "viewport": { "w": 1440, "h": 900 },        // the editor shows the page at exactly this width
   "docWidth": 1440, "docHeight": 5120,
   "html": "<!doctype html>…",                  // static page: no scripts, styles inlined, data-md-id on every element
-  "elements": [{ "id": 12, "parent": 3, "tag": "h1", "x": 120, "y": 240, "w": 640, "h": 72, "label": "Grow with Cultiva", "display": "block" }],
+  "elements": [{ "id": 12, "parent": 3, "tag": "h1", "x": 120, "y": 240, "w": 640, "h": 72, "label": "Example Domain", "display": "block" }],
   "source": "cloud"                            // cloud | local | extension | mcp | cli (informational)
 }
 ```
@@ -36,7 +36,7 @@ Stored as sent, so producers can add fields (for example the MCP server adds per
 locators). Required: `edits`, an array whose items have an integer `id` matching `data-md-id`.
 
 ```jsonc
-{ "snapshot": "getcultiva.com-k3j9x2q8m4abq7", "url": "https://getcultiva.com/", "updatedAt": "…",
+{ "snapshot": "example.com-k3j9x2q8m4abq7", "url": "https://example.com/", "updatedAt": "…",
   "source": "editor",                       // or "claude"
   "edits": [{ "id": 12, "before": { "x": 120, "y": 240, "w": 640, "h": 72 }, "after": { "x": 160, "y": 200, "w": 640, "h": 72 } }] }
 ```
@@ -58,7 +58,7 @@ All bodies are JSON. Errors are `{ "error": "readable message" }`.
 | `GET /api/captures` | | list (local mode only) |
 | `POST /api/capture/open`, `/take`, `/close` | | visible-browser sign-in capture (local mode only) |
 
-`url` may omit the scheme (`getcultiva.com` means `https://getcultiva.com`). `width` 320 to 2560,
+`url` may omit the scheme (`example.com` means `https://example.com`). `width` 320 to 2560,
 `height` 320 to 2000, default 1440 x 900. PR #4's paths still work: `POST /api/capture`,
 `GET /api/snapshots[/:id]`, `GET/PUT /api/edits/:id`.
 
@@ -74,7 +74,7 @@ Status codes: `400` bad input or blocked address, `403` caller not allowed, `404
 - **Origins in `MD_ALLOWED_ORIGINS`**: allowed with CORS (for a web app hosted on another domain).
 - Anything else: `403`.
 
-In the cloud there is no listing: a capture id like `getcultiva.com-k3j9x2q8m4abq7` carries ~70 random
+In the cloud there is no listing: a capture id like `example.com-k3j9x2q8m4abq7` carries ~70 random
 bits and works like a private link. The home page remembers your recent ids in your browser.
 
 ## Running the cloud server
@@ -92,7 +92,7 @@ docker build -t manual-design . && docker run -p 8080:8080 -v md-data:/data manu
 | `MD_RETENTION_DAYS` | `30` (cloud) | delete captures not edited for this long |
 | `MD_CAPTURES_PER_HOUR` | `30` | per client IP, URL captures and uploads together |
 | `MD_CONCURRENCY` | `2` | captures running at once (8 more can queue) |
-| `MD_PUBLIC_URL` | | makes `editorUrl` absolute, e.g. `https://manual.design` |
+| `MD_PUBLIC_URL` | | makes `editorUrl` absolute, e.g. `https://design.example.com` |
 | `MD_TRUST_PROXY` | | `1` to rate-limit by `X-Forwarded-For` behind a load balancer |
 | `MD_ALLOWED_ORIGINS`, `MD_EXTENSION_IDS` | | comma-separated |
 | `MD_CHROMIUM_PATH`, `MD_CHROMIUM_ARGS` | installed Chrome | browser binary and extra flags |
