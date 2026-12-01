@@ -4,3 +4,4 @@ public/mediapipe
 .DS_Store
 snapshots/
 .capture-profile/
+.manual-design-dev.log
