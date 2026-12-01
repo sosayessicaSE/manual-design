@@ -4,8 +4,8 @@ Edit any website by hand: open it full-screen as an editable copy, then move, re
 scale elements with precise hand gestures (webcam) or the mouse. Claude connects through MCP
 to read the edited layout and turn it into code.
 
-**Status:** gesture engine, snapping and axis lock, hand-data recording, site capture, the editor with undo and export,
-and the MCP server that turns edits into code changes.
+**Status:** paste-a-URL capture (local and cloud), the "Design this page" browser extension, the editor with mouse and hand gestures,
+snapping and axis lock, HTML and edits export, the MCP server that turns edits into code changes, and a playground to tune gesture precision.
 
 ## Run it
 
@@ -16,20 +16,33 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173 in Chrome or Edge, click **Start camera**, allow the webcam, then **Calibrate**.
+Open http://localhost:5173, paste a URL (for example `getcultiva.com`) and press **Open in editor**.
+The gesture playground is at http://localhost:5173/playground.html: click **Start camera**, allow the webcam, then **Calibrate**.
+
+### Cloud server
+
+```bash
+npm run build && npm start      # web app + capture API on http://localhost:8080, cloud mode
+docker build -t manual-design . # or run it as a container (Chromium included)
+```
+
+In cloud mode the capture runs in a headless Chromium on the server, behind an egress proxy that refuses
+private and local addresses, with rate limits and no shared list of captures. The capture format and the
+HTTP API, shared with the browser extension and the MCP server, are in [docs/capture-api.md](docs/capture-api.md).
 
 ## Edit a live website (`editor.html`)
 
-Open http://localhost:5173/editor.html while `npm run dev` runs, paste a URL (for example https://getcultiva.com) and press **Capture**.
+Paste a URL on the home page (or in the editor's toolbar) while `npm run dev` runs.
 The page loads in your installed Chrome or Edge in the background, gets scrolled once so lazy content appears, and is saved as
 real HTML (not a screenshot) in `snapshots/<name>.json`, with scripts removed and images inlined. It then opens full size in the editor.
 
 - Click or pinch an element to grab and move it. Drag a handle to resize it, Shift keeps the aspect ratio. Two-hand pinch scales.
 - On text, the corner handles and two-hand pinch scale the text itself (its size is exported as a font size). Edge handles, or a corner with Ctrl held, change only the box so the text can rewrap.
 - `[` or Escape selects the parent, `]` the child, double-click also goes up. Arrows nudge by 1px (Shift: 10px), H hides.
-- Ctrl+Z / Ctrl+Y undo and redo. Edits save automatically to `snapshots/<name>.edits.json` with before and after boxes.
+- Ctrl+Z / Ctrl+Y undo and redo. Edits save automatically (`snapshots/<id>.edits.json`) with before and after boxes.
+- Each capture has its own link, `editor.html?capture=<id>`, so you can come back to it.
 - **Copy for Claude** copies the changes as instructions Claude can turn into code (see below). **Export HTML** downloads the edited page, **Export edits** the raw change list as JSON.
-- Pages behind a login: **Sign in first…** opens a visible Chrome window with its own profile (`.capture-profile/`), you sign in, then press it again to capture.
+- Pages behind a login (local mode only): **Sign in first…** opens a visible Chrome window with its own profile (`.capture-profile/`), you sign in, then press it again to capture.
 - From the terminal: `npm run capture -- https://getcultiva.com --width 1440`.
 
 Edits are absolute: an element moves or resizes without pushing the rest of the page around.

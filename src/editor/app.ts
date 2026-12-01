@@ -9,7 +9,7 @@ import { MediaPipeProvider } from '../input/mediapipe';
 import { Snapper, DEFAULT_SNAP, SnapSettings, SnapResult, Rect } from './snap';
 import { AxisLock, DEFAULT_AXIS_LOCK, AxisLockSettings } from './axisLock';
 import { applyEdit, Edit, EditStore, sameEdit } from './edits';
-import type { Snapshot } from '../capture/capture';
+import type { Snapshot } from '../capture/format';
 import { buildHandoff, handoffMarkdown } from '../handoff/changes';
 import { api, createStore } from './storage';
 import { getServer, requestServerAccess, sendToApp } from '../extension/send';
@@ -66,7 +66,15 @@ async function open(name: string) {
   doc.querySelectorAll('a').forEach(a => a.addEventListener('click', e => e.preventDefault()));
   const w = snap.viewport.w;
   iframe.style.width = w + 'px';
-  const h = Math.max(snap.docHeight, doc.documentElement.scrollHeight, snap.viewport.h);
+  // docHeight is the content height measured at capture (scrollHeight is inflated by off-canvas tracks).
+  // Viewport units are frozen at capture, so only allow a little late-layout growth here.
+  // Measure once the frame is shown: inside display:none every rect is 0.
+  wrap.style.display = 'block';
+  let h = Math.max(snap.docHeight, snap.viewport.h);
+  iframe.style.height = h + 'px';
+  // wait for the embedded fonts: fallback text is taller and would leave a blank tail
+  await Promise.race([(doc as any).fonts?.ready, new Promise(r => setTimeout(r, 1500))]).catch(() => {});
+  h = Math.max(h, Math.min(contentBottom(doc, w), snap.docHeight * 1.03));
   iframe.style.height = h + 'px'; wrap.style.width = w + 'px'; wrap.style.height = h + 'px';
   wrap.style.display = 'block'; $('empty').hidden = true;
   store.reset(saved.edits ?? []);
@@ -77,7 +85,20 @@ async function open(name: string) {
   status(`${snap.title || snap.url}: ${snap.elements.length} elements, captured ${new Date(snap.capturedAt).toLocaleString()}. ${store.size} saved edits.` +
     (lostSheets ? ` ${lostSheets} stylesheet(s) from another domain couldn't be copied, so sizes and fonts may differ. Press "Copy site styles", then capture the page again.` : ''));
   $('sheetsBtn').hidden = !lostSheets;
-  history.replaceState(null, '', '?s=' + encodeURIComponent(name));
+  history.replaceState(null, '', '?capture=' + encodeURIComponent(name));
+}
+function contentBottom(d: Document, w: number) {
+  let bottom = 0;
+  for (const el of Array.from(d.body.querySelectorAll('*'))) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1 || r.height > 30000 || r.left >= w || r.right <= 0) continue;
+    if (r.bottom <= bottom) continue;
+    if (getComputedStyle(el).visibility === 'hidden') continue;
+    let fixed = false; // skip fixed overlays (cookie dialogs) and everything inside them
+    for (let a: Element | null = el; a && a !== d.body; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') { fixed = true; break; }
+    if (!fixed) bottom = r.bottom;
+  }
+  return Math.ceil(bottom + (d.defaultView?.scrollY ?? 0));
 }
 function fit() {
   if (!snap) return;
@@ -506,6 +527,11 @@ if (backend.kind === 'local') {
 }
 
 syncToggles();
-refreshList().then(() => { const q = new URLSearchParams(location.search).get('s'); if (q) open(q).catch(e => status(e.message)); });
+// cloud mode has no shared snapshot list and no local sign-in window (the extension covers that)
+api<{ mode: string }>('/api/config').catch(() => ({ mode: 'local' })).then(cfg => {
+  const cloud = cfg.mode === 'cloud';
+  $('loginBtn').hidden = cloud; $('snapshots').hidden = cloud;
+  return cloud ? undefined : refreshList();
+}).then(() => { const p = new URLSearchParams(location.search), q = p.get('capture') ?? p.get('s'); if (q) open(q).catch(e => status(e.message)); });
 (window as any).__md = { open, store, backend, editsDoc, sendToApp, get snap() { return snap; }, get doc() { return doc; }, down, move, up, scaleBy, scaleEnd }; // test hook
 export type { GestureState };

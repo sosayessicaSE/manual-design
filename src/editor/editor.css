@@ -46,3 +46,4 @@ button.handHover { outline:3px solid var(--accent); outline-offset:1px; }
 #calib .bar { height:6px; background:var(--line); border-radius:3px; overflow:hidden; margin-top:16px; }
 #calibBar { height:100%; width:0; background:var(--accent); }
 #help { position:fixed; inset:auto 0 0 0; height:28px; display:flex; align-items:center; justify-content:center; gap:4px; color:var(--muted); font-size:12px; background:var(--card); border-top:1px solid var(--line); white-space:nowrap; overflow:hidden; }
+#bar a.brand { color:inherit; text-decoration:none; margin-right:4px; }
