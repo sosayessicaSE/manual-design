@@ -1,0 +1,51 @@
+{
+  "manifest_version": 3,
+  "name": "Manual Design",
+  "short_name": "Manual Design",
+  "version": "0.1.0",
+  "description": "Design this page: open the page you're looking at as an editable copy and rearrange it by hand or with the mouse.",
+  "action": {
+    "default_title": "Design this page",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png",
+      "48": "icons/48.png"
+    }
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "contextMenus",
+    "unlimitedStorage"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+D"
+      },
+      "description": "Design this page"
+    }
+  },
+  "options_ui": {
+    "page": "extension/options.html",
+    "open_in_tab": false
+  },
+  "minimum_chrome_version": "116",
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}

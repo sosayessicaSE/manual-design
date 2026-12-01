@@ -4,8 +4,8 @@ Edit any website by hand: open it full-screen as an editable copy, then move, re
 scale elements with precise hand gestures (webcam) or the mouse. Claude connects through MCP
 to read the edited layout and turn it into code.
 
-**Status:** paste-a-URL capture (local and cloud), the editor with mouse and hand gestures, snapping and axis lock,
-HTML and edits export, and a playground to tune and measure gesture precision.
+**Status:** gesture engine, snapping and axis lock, hand-data recording, paste-a-URL capture (local and cloud),
+the editor with undo and export, the browser extension, and the MCP server that turns edits into code changes.
 
 ## Run it
 
@@ -41,11 +41,74 @@ real HTML (not a screenshot) in `snapshots/<name>.json`, with scripts removed an
 - `[` or Escape selects the parent, `]` the child, double-click also goes up. Arrows nudge by 1px (Shift: 10px), H hides.
 - Ctrl+Z / Ctrl+Y undo and redo. Edits save automatically (`snapshots/<id>.edits.json`) with before and after boxes.
 - Each capture has its own link, `editor.html?capture=<id>`, so you can come back to it.
-- **Export HTML** downloads the edited page, **Export edits** the change list (handy to hand to Claude to turn into code).
+- **Copy for Claude** copies the changes as instructions Claude can turn into code (see below). **Export HTML** downloads the edited page, **Export edits** the raw change list as JSON.
 - Pages behind a login (local mode only): **Sign in first…** opens a visible Chrome window with its own profile (`.capture-profile/`), you sign in, then press it again to capture.
 - From the terminal: `npm run capture -- https://getcultiva.com --width 1440`.
 
 Edits are absolute: an element moves or resizes without pushing the rest of the page around.
+
+## From edits to code, with Claude (`src/mcp`, `src/handoff`)
+
+The point of editing a live page freely is to get the result into the real site. Manual Design hands Claude
+a design brief per change, not just pixel offsets (`src/handoff/changes.ts`):
+
+- **Where it is in the code:** a selector anchored on the nearest id, the element's text, classes, opening tag and ancestors.
+- **What changed:** moved 40px right, resized 300×40 → 360×40, font-size 16px → 20px, removed.
+- **Why:** new alignments ("its left edge lines up with the Pricing heading"), the spacing to its neighbours and what it was,
+  reordering among siblings ("now comes after the button"), and being dragged into another section (which means moving the markup).
+- **Exact CSS** as a fallback that reproduces the edit literally.
+
+Claude is told to implement the intent with real, responsive layout in your existing styling approach, rather than transforms.
+
+### MCP server
+
+Add it to Claude Code (in your website's project, so Claude can edit its code):
+
+```bash
+claude mcp add --scope user manual-design -- npx tsx /path/to/manual-design/src/mcp/server.ts
+```
+
+Claude Desktop, `claude_desktop_config.json` (on Windows use `"command": "cmd", "args": ["/c", "npx", "tsx", "C:\\path\\to\\manual-design\\src\\mcp\\server.ts"]`):
+
+```json
+{ "mcpServers": { "manual-design": { "command": "npx", "args": ["tsx", "/path/to/manual-design/src/mcp/server.ts"] } } }
+```
+
+Then say *"open getcultiva.com in Manual Design"*, rearrange the page, and say *"apply my changes"*.
+
+| Tool | What it does |
+| --- | --- |
+| `open_in_editor` | Captures a URL (or reopens a snapshot) and opens it in the editor in your browser. Starts `npm run dev` if it isn't running. |
+| `get_design_changes` | Your edits as the brief above, in Markdown or JSON. |
+| `get_page_outline` | The element tree with ids and boxes; search by text. |
+| `apply_edits` | Claude moves / resizes / scales / hides elements. They appear live in the open editor, and Ctrl+Z undoes them. |
+| `list_snapshots` | Captured pages, newest first. |
+| prompt `implement_design_changes` | "Read the changes and implement them in this codebase." |
+
+It talks to the editor's HTTP API, `http://localhost:5173` by default. It only uses an editor started from this folder: if another app or another copy of Manual Design holds the port, it starts its own on the next free port (output in `.manual-design-dev.log`). Set `MD_API_URL` to pin a port or use a hosted capture server.
+`MD_NO_OPEN=1` stops it opening the browser. Without MCP, **Copy for Claude** in the editor gives you the same brief to paste.
+
+## Browser extension: "Design this page" (`src/extension`)
+
+Captures the tab you're looking at, exactly as you see it: pages behind a sign-in, `localhost` and dev builds,
+typed form values, canvas drawings. The page opens in the same editor, bundled inside the extension, and stays
+in the browser (IndexedDB) until you press **Save to Manual Design**.
+
+```bash
+npm run build:extension   # -> dist-extension/
+```
+
+In Chrome or Edge open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and pick `dist-extension`.
+Then on any page click the Manual Design toolbar button, right-click → **Design this page**, or press **Alt+Shift+D**.
+
+- Uses `activeTab`: no access to any site until you click the button on it. Your page is not changed or reloaded; the scroll position comes back after the capture.
+- Password field values are never copied. Images that need your sign-in are read from inside the page and inlined.
+- **Save to Manual Design** uploads the snapshot and its edits to the app's capture API (`POST /api/captures`, `PUT /api/captures/:id/edits`) and opens it there. The address defaults to `http://localhost:5173` and is set in the extension's options. Chrome asks once for access to that address.
+- **Export HTML** and **Export edits** work offline, straight from the extension.
+- If a site keeps its styles on another domain that blocks reading them (Stripe), the editor shows **Copy site styles**: one click allows reading those sheets and fonts, then capture again for an exact copy.
+- Known limits: WebGL canvases (3D/animated heroes) usually come out blank, and canvases drawn from other sites' images can't be copied.
+- Browser pages (`chrome://`, the Web Store) can't be captured. For `file://` pages, turn on "Allow access to file URLs" for the extension.
+- `npm run test:extension` builds it and runs 29 checks in a real Chromium (signed-in fixture page, live page untouched, layout width, viewport units, fixed banners, fonts, inline drag, IndexedDB edits, Save upload).
 
 ## Gestures
 
