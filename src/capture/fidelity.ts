@@ -54,7 +54,7 @@ export async function freezeMedia(page: Page): Promise<number> {
   }, MAX_SHOTS);
   if (!count) return 0;
   const shots: Record<string, string> = {};
-  const style = await page.addStyleTag({ content: 'html.md-shooting, html.md-shooting * { visibility:hidden !important; caret-color:transparent !important } html.md-shooting [data-md-shot-now], html.md-shooting [data-md-shot-now] * { visibility:visible !important }' });
+  const style = await page.addStyleTag({ content: 'html.md-shooting, html.md-shooting * { visibility:hidden !important; caret-color:transparent !important } html.md-shooting, html.md-shooting body { background:transparent !important } html.md-shooting [data-md-shot-now], html.md-shooting [data-md-shot-now] * { visibility:visible !important }' });
   try {
     await page.evaluate(() => document.documentElement.classList.add('md-shooting'));
     for (let i = 0; i < count; i++) {

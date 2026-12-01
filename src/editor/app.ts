@@ -82,7 +82,9 @@ function contentBottom(d: Document, w: number) {
   for (const el of Array.from(d.body.querySelectorAll('*'))) {
     const r = el.getBoundingClientRect();
     if (r.width < 1 || r.height < 1 || r.height > 30000 || r.left >= w || r.right <= 0) continue;
-    if (r.bottom > bottom && getComputedStyle(el).visibility !== 'hidden') bottom = r.bottom;
+    if (r.bottom <= bottom) continue;
+    const cs = getComputedStyle(el);
+    if (cs.visibility !== 'hidden' && cs.position !== 'fixed') bottom = r.bottom;
   }
   return Math.ceil(bottom + (d.defaultView?.scrollY ?? 0));
 }
