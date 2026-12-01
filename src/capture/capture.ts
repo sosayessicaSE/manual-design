@@ -43,7 +43,8 @@ async function launch(headless: boolean, userDataDir?: string): Promise<{ browse
 
 /** Snapshot a page that is already open (used by the headless capture and the login flow). */
 export async function snapshotPage(page: Page, opts: CaptureOptions = {}): Promise<Snapshot> {
-  const vp = page.viewportSize() ?? await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  // layout size without a scrollbar, so the editor's fixed-width copy wraps exactly like the page did
+  const vp = await page.evaluate(() => ({ width: document.documentElement.clientWidth || innerWidth, height: document.documentElement.clientHeight || innerHeight }));
   await page.evaluate(async () => { await (document as any).fonts?.ready; });
   // scroll through the page so lazy-loaded images and sections render, then back to the top
   await page.evaluate(async () => {

@@ -81,6 +81,7 @@ function fit() {
   wrap.style.marginBottom = `${-(1 - scale) * parseFloat(wrap.style.height || '0')}px`; // collapse the unscaled height
   wrap.style.marginLeft = wrap.style.marginRight = 'auto';
   wrap.style.width = snap.viewport.w + 'px';
+  stage.style.overflowX = 'hidden'; // the page is always scaled to fit the width; the unscaled box would add a scrollbar
   const side = Math.max(0, (stage.clientWidth - snap.viewport.w * scale) / 2);
   wrap.style.marginLeft = side + 'px';
 }
@@ -361,7 +362,7 @@ function drawLandmarks(f: HandFrame) {
 }
 $('camBtn').onclick = async () => {
   if (provider) { provider.stop(); provider = null; $('camBtn').textContent = 'Start camera'; ring.style.display = 'none'; $('preview').style.display = 'none'; return; }
-  status('Starting camera… (first load downloads the hand model, ~8 MB)');
+  status('Starting camera… allow camera access if the browser asks (first load downloads the hand model, ~8 MB)');
   try {
     const p = new MediaPipeProvider(); await p.start(onFrame); provider = p;
     const v = $<HTMLVideoElement>('video'); v.srcObject = p.video.srcObject; v.play();
@@ -441,6 +442,7 @@ $('editsBtn').onclick = () => download(`${snapName}.edits.json`, JSON.stringify(
 // ---------- browser extension mode: no capture server; pages arrive from the toolbar button
 if (backend.kind === 'local') {
   $('captureForm').hidden = true; $('loginBtn').hidden = true; $('sendBtn').hidden = false;
+  document.querySelectorAll<HTMLAnchorElement>('#bar a[href="/"]').forEach(a => { a.href = 'editor.html'; }); // no app home inside the extension
   $('empty').querySelector('p')!.textContent = 'Open any page (signed-in pages and localhost work too) and click the Manual Design button in the toolbar, or press Alt+Shift+D. The page stays in this browser until you press Save to Manual Design.';
   status('Pick a saved page, or use "Design this page" on any tab. Mouse works right away; Start camera for hands.');
   $('sendBtn').onclick = async () => {

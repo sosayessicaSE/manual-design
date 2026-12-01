@@ -18,7 +18,14 @@ export interface FlattenResult {
 
 export function flattenInPage(): FlattenResult {
   const abs = (u: string, base = document.baseURI) => { try { return new URL(u, base).href; } catch { return u; } };
-  const fixCssUrls = (css: string, base: string) => css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, q, u) => (u.startsWith('data:') ? m : `url("${abs(u, base)}")`));
+  // the editor shows the whole page in one tall frame, so viewport units must be frozen to the capture viewport
+  const vw = document.documentElement.clientWidth || innerWidth, vh = document.documentElement.clientHeight || innerHeight;
+  const freezeVp = (css: string) => css.replace(/(?<![\w.-])(-?\d*\.?\d+)(s|l|d)?(vh|vw|vmin|vmax)\b/g, (_m, n, _k, u) => {
+    const unit = u === 'vh' ? vh : u === 'vw' ? vw : u === 'vmin' ? Math.min(vw, vh) : Math.max(vw, vh);
+    return `${Math.round(parseFloat(n) * unit) / 100}px`;
+  });
+  const fixCssUrlsRaw = (css: string, base: string) => css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, q, u) => (u.startsWith('data:') ? m : `url("${abs(u, base)}")`));
+  const fixCssUrls = (css: string, base: string) => freezeVp(fixCssUrlsRaw(css, base));
 
   // The live page is never changed (the browser extension runs this in the user's own tab):
   // ids are set just long enough to clone, then removed, and all freezing happens on the clone.
@@ -63,6 +70,28 @@ export function flattenInPage(): FlattenResult {
     c.removeAttribute('srcset'); c.removeAttribute('sizes'); c.removeAttribute('loading');
   });
   root.querySelectorAll('picture source').forEach(s => s.remove());
+  // video/audio/iframe sources and posters
+  root.querySelectorAll('video[src], audio[src], source[src], track[src], iframe[src], embed[src]').forEach(e => e.setAttribute('src', abs(e.getAttribute('src')!)));
+  root.querySelectorAll('video[poster]').forEach(e => e.setAttribute('poster', abs(e.getAttribute('poster')!)));
+  // invisible frames are trackers/tag managers: drop them so the copy doesn't try to load them
+  q<HTMLIFrameElement>('iframe').forEach(([l, c]) => { if (l.clientWidth < 2 || l.clientHeight < 2 || getComputedStyle(l).display === 'none') c.remove(); });
+  // fixed elements (headers, cookie banners) stay where they were on screen, instead of pinning to the tall editor frame
+  q<HTMLElement>('*').forEach(([l, c]) => {
+    const cs = getComputedStyle(l); if (cs.position !== 'fixed' || cs.display === 'none') return;
+    const r = l.getBoundingClientRect();
+    // absolute is relative to the nearest positioned/transformed ancestor, so measure from it
+    let p = l.parentElement, ox = -scrollX, oy = -scrollY;
+    while (p) {
+      const ps = getComputedStyle(p);
+      if (ps.position !== 'static' || ps.transform !== 'none' || ps.filter !== 'none' || ps.contain.includes('paint')) {
+        const pr = p.getBoundingClientRect(); ox = pr.left + p.clientLeft - p.scrollLeft; oy = pr.top + p.clientTop - p.scrollTop; break;
+      }
+      p = p.parentElement;
+    }
+    const st = (c as HTMLElement).style;
+    st.setProperty('position', 'absolute', 'important'); st.setProperty('top', `${r.top - oy}px`, 'important'); st.setProperty('left', `${r.left - ox}px`, 'important');
+    st.setProperty('bottom', 'auto', 'important'); st.setProperty('right', 'auto', 'important'); st.setProperty('width', `${r.width}px`, 'important'); st.setProperty('margin', '0', 'important');
+  });
   root.querySelectorAll('[href]').forEach(e => e.setAttribute('href', abs(e.getAttribute('href')!)));
   root.querySelectorAll('[style]').forEach(e => e.setAttribute('style', fixCssUrls(e.getAttribute('style')!, document.baseURI)));
   root.querySelectorAll('svg use').forEach(u => { const h = u.getAttribute('href') ?? u.getAttribute('xlink:href'); if (h && !h.startsWith('#')) u.setAttribute('href', abs(h)); });
@@ -90,6 +119,12 @@ export function flattenInPage(): FlattenResult {
   }
   root.querySelectorAll('video').forEach(v => { v.removeAttribute('autoplay'); v.setAttribute('preload', 'metadata'); });
   root.querySelectorAll('a[href]').forEach(a => a.setAttribute('data-md-href', a.getAttribute('href')!));
+
+  // pin the body's font as rendered: extension pages get a browser-injected body font that would beat the site's @layer rules
+  const bcs = getComputedStyle(document.body);
+  const pin = document.createElement('style'); pin.setAttribute('data-md-pin', '');
+  pin.textContent = `html body{font-family:${bcs.fontFamily};font-size:${bcs.fontSize}}`;
+  root.querySelector('head')?.prepend(pin);
 
   const doc = document.documentElement;
   return {

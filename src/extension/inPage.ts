@@ -5,7 +5,9 @@
 
 /** Wait for fonts, scroll through once so lazy content renders, then return to the top. */
 export async function prepareInPage(): Promise<{ scrollX: number; scrollY: number; w: number; h: number }> {
-  const start = { scrollX, scrollY, w: innerWidth, h: innerHeight };
+  // the layout width excludes a classic scrollbar (innerWidth would be ~15px too wide)
+  const de = document.documentElement;
+  const start = { scrollX, scrollY, w: de.clientWidth || innerWidth, h: de.clientHeight || innerHeight };
   try { await (document as any).fonts?.ready; } catch { /* ignore */ }
   const go = (y: number) => window.scrollTo({ top: y, left: 0, behavior: 'instant' as ScrollBehavior });
   const step = innerHeight * 0.8, end = Math.min(document.documentElement.scrollHeight, 40000);
