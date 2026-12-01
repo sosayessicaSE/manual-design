@@ -7,6 +7,7 @@
  */
 import { chromium, Browser, BrowserContext, Page } from 'playwright-core';
 import { flattenInPage, CapturedElement } from './flatten';
+import { freezeViewportUnitsInHtml } from './cssFreeze';
 import path from 'node:path';
 
 export interface Snapshot {
@@ -43,7 +44,8 @@ async function launch(headless: boolean, userDataDir?: string): Promise<{ browse
 
 /** Snapshot a page that is already open (used by the headless capture and the login flow). */
 export async function snapshotPage(page: Page, opts: CaptureOptions = {}): Promise<Snapshot> {
-  const vp = page.viewportSize() ?? await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  // layout size without a scrollbar, so the editor's fixed-width copy wraps exactly like the page did
+  const vp = await page.evaluate(() => ({ width: document.documentElement.clientWidth || innerWidth, height: document.documentElement.clientHeight || innerHeight }));
   await page.evaluate(async () => { await (document as any).fonts?.ready; });
   // scroll through the page so lazy-loaded images and sections render, then back to the top
   await page.evaluate(async () => {
@@ -54,7 +56,7 @@ export async function snapshotPage(page: Page, opts: CaptureOptions = {}): Promi
   const url = page.url();
   // bundlers (esbuild/tsx) may wrap functions with a __name helper that doesn't exist in the page
   await page.evaluate('globalThis.__name = globalThis.__name || ((f) => f)');
-  // flatten a copy of the live page: run in the page, which mutates its DOM (static snapshot)
+  // flatten a copy of the live page (the page itself is left untouched)
   const res = await page.evaluate(flattenInPage);
   let html = res.html;
   if (opts.inlineImages !== false) {
@@ -71,6 +73,9 @@ export async function snapshotPage(page: Page, opts: CaptureOptions = {}): Promi
       } catch { /* keep the absolute URL */ }
     }));
   }
+  // the editor frame is as tall as the page: freeze vh/vw to this viewport (values only; see cssFreeze.ts).
+  // Run it after any step that inlines more CSS.
+  html = freezeViewportUnitsInHtml(html, vp.width, vp.height);
   return {
     format: 'manual-design-snapshot', version: 1, url, title: res.title, capturedAt: new Date().toISOString(),
     viewport: { w: vp.width, h: vp.height }, docWidth: res.docWidth, docHeight: res.docHeight, html, elements: res.elements,
@@ -114,11 +119,8 @@ export class InteractiveCapture {
     if (!this.context) throw new Error('No capture browser is open');
     const pages = this.context.pages(); const page = pages[pages.length - 1];
     if (!page) throw new Error('The capture browser has no open page');
-    // snapshot a copy in a new tab so the user's live page isn't modified
-    const html = await page.content(); void html;
-    const snap = await snapshotPage(page, opts);
-    await page.reload().catch(() => {}); // restore the live page after flattening
-    return snap;
+    // flattenInPage works on a copy of the DOM, so the signed-in page stays as it is
+    return snapshotPage(page, opts);
   }
   async close() { await this.context?.close(); this.context = undefined; }
 }

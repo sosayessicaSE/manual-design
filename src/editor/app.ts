@@ -11,13 +11,15 @@ import { AxisLock, DEFAULT_AXIS_LOCK, AxisLockSettings } from './axisLock';
 import { applyEdit, Edit, EditStore, sameEdit } from './edits';
 import type { Snapshot } from '../capture/capture';
 import { buildHandoff, handoffMarkdown } from '../handoff/changes';
+import { api, createStore } from './storage';
+import { getServer, requestServerAccess, sendToApp } from '../extension/send';
 
 type Src = 'hand' | 'mouse';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const stage = $('stage'), wrap = $('frameWrap'), iframe = $<HTMLIFrameElement>('page'), ov = $('ov');
 const hoverBox = $('hoverBox'), selBox = $('selBox'), tag = $('tag'), guides = $('guides') as unknown as SVGSVGElement;
 const ring = $('ring'), ringFill = $('ringFill');
-const status = (s: string) => ($('status').textContent = s);
+const status = (s: string) => { const el = $('status'); el.textContent = s; el.title = s; };
 
 // ---------- settings (shared with the playground, so calibration carries over)
 const KEY = 'md.gesture.settings.v1', EKEY = 'md.editor.settings.v1';
@@ -36,21 +38,24 @@ let snap: Snapshot | null = null, snapName = '';
 let doc: Document | null = null;
 let scale = 1;
 const store = new EditStore();
+/** Local server (npm run dev) or, in the browser extension, this browser's own storage. */
+const backend = createStore();
 
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(path, { ...init, headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) } });
-  const j = await r.json(); if (!r.ok) throw new Error(j.error ?? r.statusText); return j as T;
-}
 async function refreshList(select?: string) {
-  const list = await api<{ name: string }[]>('/api/snapshots').catch(() => []);
+  const list = await backend.list().catch(() => []);
   const sel = $<HTMLSelectElement>('snapshots');
-  sel.innerHTML = '<option value="">Saved snapshots…</option>' + list.map(s => `<option value="${s.name}">${s.name}</option>`).join('');
+  sel.innerHTML = '<option value="">Saved snapshots…</option>';
+  for (const s of list) {
+    const o = document.createElement('option'); o.value = s.name;
+    o.textContent = s.title && s.capturedAt ? `${s.title.slice(0, 50)} · ${new Date(s.capturedAt).toLocaleString()}` : s.name;
+    sel.appendChild(o);
+  }
   if (select) sel.value = select;
 }
 async function open(name: string) {
   status('Opening ' + name + '…');
-  snap = await api<Snapshot>('/api/snapshots/' + encodeURIComponent(name)); snapName = name;
-  const saved = await api<{ edits: Edit[]; updatedAt?: string }>('/api/edits/' + encodeURIComponent(name)).catch(() => ({ edits: [] as Edit[], updatedAt: '' }));
+  snap = await backend.get(name); snapName = name;
+  const saved = await backend.getEdits(name).catch(() => ({ edits: [] as Edit[], updatedAt: '' }));
   knownVersion = saved.updatedAt ?? '';
   await new Promise<void>(res => { iframe.onload = () => res(); iframe.srcdoc = snap!.html; });
   doc = iframe.contentDocument!;
@@ -68,7 +73,10 @@ async function open(name: string) {
   for (const e of store.all()) { const el = byId(e.id); if (el) applyEdit(el, e, doc.defaultView!); }
   selected = null; hovered = null; drawSelection(); fit();
   $<HTMLSelectElement>('snapshots').value = name;
-  status(`${snap.title || snap.url}: ${snap.elements.length} elements, captured ${new Date(snap.capturedAt).toLocaleString()}. ${store.size} saved edits.`);
+  const lostSheets = backend.kind === 'local' ? doc.querySelectorAll('link[rel~="stylesheet"][href]').length : 0;
+  status(`${snap.title || snap.url}: ${snap.elements.length} elements, captured ${new Date(snap.capturedAt).toLocaleString()}. ${store.size} saved edits.` +
+    (lostSheets ? ` ${lostSheets} stylesheet(s) from another domain couldn't be copied, so sizes and fonts may differ. Press "Copy site styles", then capture the page again.` : ''));
+  $('sheetsBtn').hidden = !lostSheets;
   history.replaceState(null, '', '?s=' + encodeURIComponent(name));
 }
 function fit() {
@@ -78,6 +86,7 @@ function fit() {
   wrap.style.marginBottom = `${-(1 - scale) * parseFloat(wrap.style.height || '0')}px`; // collapse the unscaled height
   wrap.style.marginLeft = wrap.style.marginRight = 'auto';
   wrap.style.width = snap.viewport.w + 'px';
+  stage.style.overflowX = 'hidden'; // the page is always scaled to fit the width; the unscaled box would add a scrollbar
   const side = Math.max(0, (stage.clientWidth - snap.viewport.w * scale) / 2);
   wrap.style.marginLeft = side + 'px';
 }
@@ -255,14 +264,15 @@ function persist() {
   saveTimer = window.setTimeout(async () => {
     if (!snapName) return;
     await pullClaudeEdits(); // don't overwrite edits Claude saved since the last check
-    const updatedAt = new Date().toISOString(); knownVersion = updatedAt;
-    api('/api/edits/' + encodeURIComponent(snapName), { method: 'PUT', body: JSON.stringify({ snapshot: snapName, url: snap?.url, updatedAt, source: 'editor', edits: describeEdits() }) }).catch(e => status('Could not save edits: ' + e.message));
+    const d = editsDoc(); knownVersion = d.updatedAt;
+    backend.putEdits(snapName, d).catch(e => status('Could not save edits: ' + e.message));
   }, 300);
 }
+function editsDoc() { return { snapshot: snapName, url: snap?.url, updatedAt: new Date().toISOString(), source: 'editor', edits: describeEdits() }; }
 /** Edits Claude writes through MCP (apply_edits) show up live, as undoable steps. */
 let pulling = false;
 async function pullClaudeEdits() {
-  if (!snapName || !doc || grab || pulling) return;
+  if (backend.kind !== 'server' || !snapName || !doc || grab || pulling) return;
   pulling = true;
   try {
     const name = snapName;
@@ -387,7 +397,7 @@ function drawLandmarks(f: HandFrame) {
 }
 $('camBtn').onclick = async () => {
   if (provider) { provider.stop(); provider = null; $('camBtn').textContent = 'Start camera'; ring.style.display = 'none'; $('preview').style.display = 'none'; return; }
-  status('Starting camera… (first load downloads the hand model, ~8 MB)');
+  status('Starting camera… allow camera access if the browser asks (first load downloads the hand model, ~8 MB)');
   try {
     const p = new MediaPipeProvider(); await p.start(onFrame); provider = p;
     const v = $<HTMLVideoElement>('video'); v.srcObject = p.video.srcObject; v.play();
@@ -470,8 +480,32 @@ $('claudeBtn').onclick = async () => {
   try { await navigator.clipboard.writeText(md); status(`Copied ${store.size} change${store.size === 1 ? '' : 's'} for Claude. Paste them into Claude in your project to turn them into code.`); }
   catch { download(`${snapName}-changes.md`, md, 'text/markdown'); status('Clipboard blocked, so the changes were downloaded as a Markdown file instead.'); }
 };
+// ---------- browser extension mode: no capture server; pages arrive from the toolbar button
+if (backend.kind === 'local') {
+  $('captureForm').hidden = true; $('loginBtn').hidden = true; $('sendBtn').hidden = false;
+  document.querySelectorAll<HTMLAnchorElement>('#bar a[href="/"]').forEach(a => { a.href = 'editor.html'; }); // no app home inside the extension
+  $('empty').querySelector('p')!.textContent = 'Open any page (signed-in pages and localhost work too) and click the Manual Design button in the toolbar, or press Alt+Shift+D. The page stays in this browser until you press Save to Manual Design.';
+  status('Pick a saved page, or use "Design this page" on any tab. Mouse works right away; Start camera for hands.');
+  // one click grants the optional "read site stylesheets" access (needs the click's user gesture)
+  $('sheetsBtn').onclick = () => {
+    chrome.permissions.request({ origins: ['http://*/*', 'https://*/*'] }).then(ok => {
+      status(ok ? 'Allowed. Go back to the page and click Design this page again for an exact copy.' : 'Not allowed: stylesheets from other domains will stay uncopied.');
+      if (ok) $('sheetsBtn').hidden = true;
+    }).catch(e => status(e.message));
+  };
+  $('sendBtn').onclick = async () => {
+    if (!snap) { status('Open a page first.'); return; }
+    const server = getServer();
+    // permission prompts need the click's user gesture, so ask before anything slow
+    if (!(await requestServerAccess(server).catch(() => false))) { status(`Not saved: access to ${server} was not allowed.`); return; }
+    const btn = $<HTMLButtonElement>('sendBtn'); btn.disabled = true; status(`Saving to ${server}…`);
+    try { const r = await sendToApp(snap, editsDoc(), server); status(`Saved to Manual Design. Opening ${r.editorUrl}`); window.open(r.editorUrl, '_blank'); }
+    catch (e: any) { status('Save failed: ' + e.message + ' (change the address in the extension\'s options)'); }
+    finally { btn.disabled = false; }
+  };
+}
 
 syncToggles();
 refreshList().then(() => { const q = new URLSearchParams(location.search).get('s'); if (q) open(q).catch(e => status(e.message)); });
-(window as any).__md = { open, store, get doc() { return doc; }, down, move, up, scaleBy, scaleEnd }; // test hook
+(window as any).__md = { open, store, backend, editsDoc, sendToApp, get snap() { return snap; }, get doc() { return doc; }, down, move, up, scaleBy, scaleEnd }; // test hook
 export type { GestureState };

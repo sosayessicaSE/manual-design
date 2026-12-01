@@ -1,7 +1,8 @@
 /**
- * Runs INSIDE the captured page (via page.evaluate). Turns the live, rendered page into a
+ * Runs INSIDE the captured page (Playwright page.evaluate, or the extension's chrome.scripting). Turns the live, rendered page into a
  * static, self-contained HTML snapshot plus an index of every visible element.
- * Kept free of imports/closures so Playwright can serialize it.
+ * Kept free of imports/closures so Playwright can serialize it. Viewport units and cross-origin
+ * stylesheets are handled afterwards on the HTML string (cssFreeze.ts).
  */
 export interface CapturedElement {
   id: number; parent: number | null; tag: string;
@@ -20,6 +21,8 @@ export function flattenInPage(): FlattenResult {
   const abs = (u: string, base = document.baseURI) => { try { return new URL(u, base).href; } catch { return u; } };
   const fixCssUrls = (css: string, base: string) => css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, q, u) => (u.startsWith('data:') ? m : `url("${abs(u, base)}")`));
 
+  // The live page is never changed (the browser extension runs this in the user's own tab):
+  // ids are set just long enough to clone, then removed, and all freezing happens on the clone.
   // 1. stable ids on every element + element index from the live layout
   const elements: CapturedElement[] = [];
   let next = 1;
@@ -44,50 +47,90 @@ export function flattenInPage(): FlattenResult {
       tag: el.tagName.toLowerCase(), x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height, label, display: cs.display,
     });
   }
+  // mark stylesheet owners too (they may live in <head>), then clone and clean the live page again
+  const sheets = Array.from(document.styleSheets);
+  sheets.forEach((sh, i) => (sh.ownerNode as Element | null)?.setAttribute?.('data-md-sheet', String(i)));
+  const root = document.documentElement.cloneNode(true) as HTMLElement;
+  for (const el of all) el.removeAttribute('data-md-id');
+  sheets.forEach(sh => (sh.ownerNode as Element | null)?.removeAttribute?.('data-md-sheet'));
+  const twin = new Map<Element, Element>();
+  root.querySelectorAll('[data-md-id]').forEach(c => { const live = all[Number(c.getAttribute('data-md-id')) - 1]; if (live) twin.set(live, c); });
+  const q = <T extends Element>(sel: string) => Array.from(document.body.querySelectorAll<T>(sel)).map(l => [l, twin.get(l)] as const).filter((p): p is readonly [T, T] => !!p[1]);
 
   // 2. freeze dynamic state into attributes
-  document.querySelectorAll('input').forEach(i => { if (i.type === 'checkbox' || i.type === 'radio') { if (i.checked) i.setAttribute('checked', ''); else i.removeAttribute('checked'); } else i.setAttribute('value', i.value); });
-  document.querySelectorAll('textarea').forEach(t => { t.textContent = t.value; });
-  document.querySelectorAll('select').forEach(s => Array.from(s.options).forEach(o => (o.selected ? o.setAttribute('selected', '') : o.removeAttribute('selected'))));
-  document.querySelectorAll('canvas').forEach(c => {
-    try { const img = document.createElement('img'); img.src = c.toDataURL(); img.width = c.width; img.height = c.height; img.setAttribute('style', c.getAttribute('style') ?? ''); img.className = c.className; img.setAttribute('data-md-id', c.getAttribute('data-md-id') ?? ''); c.replaceWith(img); } catch { /* tainted canvas */ }
+  q<HTMLInputElement>('input').forEach(([l, c]) => { if (l.type === 'checkbox' || l.type === 'radio') { if (l.checked) c.setAttribute('checked', ''); else c.removeAttribute('checked'); } else if (l.type !== 'password' && l.type !== 'file') c.setAttribute('value', l.value); else c.removeAttribute('value'); });
+  q<HTMLTextAreaElement>('textarea').forEach(([l, c]) => { c.textContent = l.value; });
+  q<HTMLSelectElement>('select').forEach(([l, c]) => { const lo = Array.from(l.options); Array.from((c as HTMLSelectElement).options).forEach((o, i) => (lo[i]?.selected ? o.setAttribute('selected', '') : o.removeAttribute('selected'))); });
+  q<HTMLCanvasElement>('canvas').forEach(([l, c]) => {
+    try { const img = document.createElement('img'); img.src = l.toDataURL(); img.width = l.width; img.height = l.height; img.setAttribute('style', c.getAttribute('style') ?? ''); img.className = l.className; img.setAttribute('data-md-id', c.getAttribute('data-md-id') ?? ''); c.replaceWith(img); } catch { /* tainted canvas */ }
   });
 
   // 3. absolute URLs; images use the resolution actually shown
   const imageUrls = new Set<string>();
-  document.querySelectorAll('img').forEach(img => {
-    const src = img.currentSrc || img.src; if (src) { img.setAttribute('src', abs(src)); if (!src.startsWith('data:')) imageUrls.add(abs(src)); }
-    img.removeAttribute('srcset'); img.removeAttribute('sizes'); img.removeAttribute('loading');
+  q<HTMLImageElement>('img').forEach(([l, c]) => {
+    const src = l.currentSrc || l.src; if (src) { c.setAttribute('src', abs(src)); if (!src.startsWith('data:')) imageUrls.add(abs(src)); }
+    c.removeAttribute('srcset'); c.removeAttribute('sizes'); c.removeAttribute('loading');
   });
-  document.querySelectorAll('picture source').forEach(s => s.remove());
-  document.querySelectorAll('[href]').forEach(e => e.setAttribute('href', abs(e.getAttribute('href')!)));
-  document.querySelectorAll('[style]').forEach(e => e.setAttribute('style', fixCssUrls(e.getAttribute('style')!, document.baseURI)));
-  document.querySelectorAll('svg use').forEach(u => { const h = u.getAttribute('href') ?? u.getAttribute('xlink:href'); if (h && !h.startsWith('#')) u.setAttribute('href', abs(h)); });
+  root.querySelectorAll('picture source').forEach(s => s.remove());
+  // video/audio/iframe sources and posters
+  root.querySelectorAll('video[src], audio[src], source[src], track[src], iframe[src], embed[src]').forEach(e => e.setAttribute('src', abs(e.getAttribute('src')!)));
+  root.querySelectorAll('video[poster]').forEach(e => e.setAttribute('poster', abs(e.getAttribute('poster')!)));
+  // invisible frames are trackers/tag managers: drop them so the copy doesn't try to load them
+  q<HTMLIFrameElement>('iframe').forEach(([l, c]) => { if (l.clientWidth < 2 || l.clientHeight < 2 || getComputedStyle(l).display === 'none') c.remove(); });
+  // fixed elements (headers, cookie banners) stay where they were on screen, instead of pinning to the tall editor frame
+  q<HTMLElement>('*').forEach(([l, c]) => {
+    const cs = getComputedStyle(l); if (cs.position !== 'fixed' || cs.display === 'none') return;
+    const r = l.getBoundingClientRect();
+    // absolute is relative to the nearest positioned/transformed ancestor, so measure from it
+    let p = l.parentElement, ox = -scrollX, oy = -scrollY;
+    while (p) {
+      const ps = getComputedStyle(p);
+      if (ps.position !== 'static' || ps.transform !== 'none' || ps.filter !== 'none' || ps.contain.includes('paint')) {
+        const pr = p.getBoundingClientRect(); ox = pr.left + p.clientLeft - p.scrollLeft; oy = pr.top + p.clientTop - p.scrollTop; break;
+      }
+      p = p.parentElement;
+    }
+    const st = (c as HTMLElement).style;
+    st.setProperty('position', 'absolute', 'important'); st.setProperty('top', `${r.top - oy}px`, 'important'); st.setProperty('left', `${r.left - ox}px`, 'important');
+    st.setProperty('bottom', 'auto', 'important'); st.setProperty('right', 'auto', 'important'); st.setProperty('width', `${r.width}px`, 'important'); st.setProperty('margin', '0', 'important');
+  });
+  root.querySelectorAll('[href]').forEach(e => e.setAttribute('href', abs(e.getAttribute('href')!)));
+  root.querySelectorAll('[style]').forEach(e => e.setAttribute('style', fixCssUrls(e.getAttribute('style')!, document.baseURI)));
+  root.querySelectorAll('svg use').forEach(u => { const h = u.getAttribute('href') ?? u.getAttribute('xlink:href'); if (h && !h.startsWith('#')) u.setAttribute('href', abs(h)); });
 
   // 4. inline readable stylesheets (keeps cascade order); unreadable cross-origin ones stay as <link>
-  const sheets = Array.from(document.styleSheets);
-  for (const sheet of sheets) {
-    const owner = sheet.ownerNode as Element | null; if (!owner) continue;
-    let css: string | null = null;
-    try { css = Array.from(sheet.cssRules).map(r => r.cssText).join('\n'); } catch { css = null; }
-    if (css === null) continue;
+  const cssOf = (sheet: CSSStyleSheet) => { try { return Array.from(sheet.cssRules).map(r => r.cssText).join('\n'); } catch { return null; } };
+  sheets.forEach((sheet, i) => {
+    const owner = root.querySelector(`[data-md-sheet="${i}"]`); if (!owner) return;
+    owner.removeAttribute('data-md-sheet');
+    const css = cssOf(sheet); if (css === null) return;
     const style = document.createElement('style');
     style.textContent = fixCssUrls(css, sheet.href ?? document.baseURI);
-    const media = (owner as HTMLLinkElement).media; if (media) style.setAttribute('media', media);
+    const media = (sheet.ownerNode as HTMLLinkElement).media; if (media) style.setAttribute('media', media);
     owner.replaceWith(style);
-  }
+  });
+  root.querySelectorAll('[data-md-sheet]').forEach(e => e.removeAttribute('data-md-sheet'));
+  // constructed stylesheets (CSS-in-JS, web frameworks) have no element: append them last, like the browser does
+  const adopted = ((document as any).adoptedStyleSheets ?? []) as CSSStyleSheet[];
+  for (const sheet of adopted) { const css = cssOf(sheet); if (css) { const s = document.createElement('style'); s.textContent = fixCssUrls(css, document.baseURI); root.querySelector('head')?.appendChild(s); } }
 
   // 5. strip behaviour: scripts, handlers, autoplay; keep it a pure static document
-  document.querySelectorAll('script, noscript, link[rel="preload"], link[rel="modulepreload"], link[rel="prefetch"]').forEach(s => s.remove());
-  for (const el of Array.from(document.querySelectorAll('*'))) {
+  root.querySelectorAll('script, noscript, link[rel="preload"], link[rel="modulepreload"], link[rel="prefetch"]').forEach(s => s.remove());
+  for (const el of Array.from(root.querySelectorAll('*'))) {
     for (const a of Array.from(el.attributes)) if (/^on/i.test(a.name)) el.removeAttribute(a.name);
   }
-  document.querySelectorAll('video').forEach(v => { v.removeAttribute('autoplay'); v.setAttribute('preload', 'metadata'); });
-  document.querySelectorAll('a[href]').forEach(a => a.setAttribute('data-md-href', a.getAttribute('href')!));
+  root.querySelectorAll('video').forEach(v => { v.removeAttribute('autoplay'); v.setAttribute('preload', 'metadata'); });
+  root.querySelectorAll('a[href]').forEach(a => a.setAttribute('data-md-href', a.getAttribute('href')!));
+
+  // pin the body's font as rendered: extension pages get a browser-injected body font that would beat the site's @layer rules
+  const bcs = getComputedStyle(document.body);
+  const pin = document.createElement('style'); pin.setAttribute('data-md-pin', '');
+  pin.textContent = `html body{font-family:${bcs.fontFamily};font-size:${bcs.fontSize}}`;
+  root.querySelector('head')?.prepend(pin);
 
   const doc = document.documentElement;
   return {
-    html: '<!doctype html>\n' + doc.outerHTML, title: document.title, elements,
+    html: '<!doctype html>\n' + root.outerHTML, title: document.title, elements,
     docWidth: Math.max(doc.scrollWidth, document.body.scrollWidth), docHeight: Math.max(doc.scrollHeight, document.body.scrollHeight),
     imageUrls: Array.from(imageUrls),
   };

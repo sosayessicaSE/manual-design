@@ -5,3 +5,4 @@ public/mediapipe
 snapshots/
 .capture-profile/
 .manual-design-dev.log
+dist-extension/

@@ -75,6 +75,28 @@ Then say *"open getcultiva.com in Manual Design"*, rearrange the page, and say *
 It talks to the editor's HTTP API, `http://localhost:5173` by default. It only uses an editor started from this folder: if another app or another copy of Manual Design holds the port, it starts its own on the next free port (output in `.manual-design-dev.log`). Set `MD_API_URL` to pin a port or use a hosted capture server.
 `MD_NO_OPEN=1` stops it opening the browser. Without MCP, **Copy for Claude** in the editor gives you the same brief to paste.
 
+## Browser extension: "Design this page" (`src/extension`)
+
+Captures the tab you're looking at, exactly as you see it: pages behind a sign-in, `localhost` and dev builds,
+typed form values, canvas drawings. The page opens in the same editor, bundled inside the extension, and stays
+in the browser (IndexedDB) until you press **Save to Manual Design**.
+
+```bash
+npm run build:extension   # -> dist-extension/
+```
+
+In Chrome or Edge open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and pick `dist-extension`.
+Then on any page click the Manual Design toolbar button, right-click → **Design this page**, or press **Alt+Shift+D**.
+
+- Uses `activeTab`: no access to any site until you click the button on it. Your page is not changed or reloaded; the scroll position comes back after the capture.
+- Password field values are never copied. Images that need your sign-in are read from inside the page and inlined.
+- **Save to Manual Design** uploads the snapshot and its edits to the app's capture API (`POST /api/captures`, `PUT /api/captures/:id/edits`) and opens it there. The address defaults to `http://localhost:5173` and is set in the extension's options. Chrome asks once for access to that address.
+- **Export HTML** and **Export edits** work offline, straight from the extension.
+- If a site keeps its styles on another domain that blocks reading them (Stripe), the editor shows **Copy site styles**: one click allows reading those sheets and fonts, then capture again for an exact copy.
+- Known limits: WebGL canvases (3D/animated heroes) usually come out blank, and canvases drawn from other sites' images can't be copied.
+- Browser pages (`chrome://`, the Web Store) can't be captured. For `file://` pages, turn on "Allow access to file URLs" for the extension.
+- `npm run test:extension` builds it and runs 29 checks in a real Chromium (signed-in fixture page, live page untouched, layout width, viewport units, fixed banners, fonts, inline drag, IndexedDB edits, Save upload).
+
 ## Gestures
 
 | Action | Gesture |
