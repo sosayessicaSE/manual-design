@@ -383,8 +383,11 @@ function onFrame(f: HandFrame) {
       if (b) { b.click(); continue; }
       down(ev.x, ev.y, 'hand');
     } else if (ev.type === 'move') move(ev.x, ev.y, 'hand');
-    else if (ev.type === 'up') up('hand', ev);
-    else if (ev.type === 'scale') scaleBy(ev.scale!);
+    else if (ev.type === 'up') {
+      const dragged = grab?.src === 'hand' && grab.moved;
+      up('hand', ev);
+      if (ev.reason === 'lost' && dragged) status('Lost sight of your hand, so the element stays where you left it. Ctrl+Z undoes the move.');
+    } else if (ev.type === 'scale') scaleBy(ev.scale!);
     else if (ev.type === 'scale-end') scaleEnd();
   }
   if (s.phase === 'hover') {

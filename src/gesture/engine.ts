@@ -37,6 +37,11 @@ export interface GestureEvent {
   x: number; y: number;
   /** For scale events: factor relative to the start of the two-hand pinch. */
   scale?: number;
+  /**
+   * For 'up': 'lost' when the drag ended because the hand left the camera view. The element
+   * stays where it was last placed (it does not snap back); the editor makes it undoable.
+   */
+  reason?: 'release' | 'lost';
 }
 
 export interface GestureState {
@@ -172,8 +177,8 @@ export class GestureEngine {
     const { primary, other } = this.pickHands(f);
 
     if (!primary) {
-      // Tracking lost: keep a drag alive briefly, then drop it where it is.
-      if (this.drag && t - this.lastSeen > this.s.lostGraceMs) this.endDrag(events);
+      // Tracking lost: keep a drag alive briefly, then drop it where it was last placed (no snap back).
+      if (this.drag && t - this.lastSeen > this.s.lostGraceMs) this.endDrag(events, 'lost');
       if (!this.drag && t - this.lastSeen > this.s.lostGraceMs) { this.filt.reset(); this.pinch.reset(); this.prevHand = undefined; }
       return this.state(this.drag ? 'drag' : 'none', events, this.forceFine || this.fineOn, !!other);
     }
@@ -261,10 +266,10 @@ export class GestureEngine {
   }
 
   /** Ends the drag: closes an open two-hand scale first, so every scale-start gets a scale-end. */
-  private endDrag(events: GestureEvent[]) {
+  private endDrag(events: GestureEvent[], reason: 'release' | 'lost' = 'release') {
     if (!this.drag) return;
     if (this.scaleStart !== undefined) events.push({ type: 'scale-end', ...this.drag });
-    events.push({ type: 'up', ...this.drag });
+    events.push({ type: 'up', ...this.drag, reason });
     this.ease = { x: this.drag.x - this.hand.x, y: this.drag.y - this.hand.y };
     this.drag = undefined; this.scaleStart = undefined;
   }
