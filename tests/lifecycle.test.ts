@@ -70,3 +70,29 @@ describe('recording validation', () => {
     expect(() => parseRecording(bad)).toThrow(/Damaged/);
   });
 });
+
+describe('hand leaves the camera view mid-drag', () => {
+  it('drops the element where it was last placed (no snap back) and says why', () => {
+    const e = new GestureEngine(1920, 1080); const r = rng(1); let t = 0;
+    const step = (p: HandPose[]) => e.update(frame((t += 33), p, NOISE.none, r));
+    for (let i = 0; i < 30; i++) step([R(0.9)]);
+    const down = (() => { for (let i = 0; i < 15; i++) { const d = step([R(0.1)]).events.find(x => x.type === 'down'); if (d) return d; } })()!;
+    let x = 0.6, last = { x: 0, y: 0 };
+    for (let i = 0; i < 30; i++) { x += 0.003; const m = step([{ x, y: 0.5, gap: 0.1 }]).events.find(ev => ev.type === 'move'); if (m) last = m; }
+    expect(last.x - down.x).toBeGreaterThan(50); // it really moved
+    let up: GestureEvent | undefined;
+    for (let i = 0; i < 20 && !up; i++) up = step([]).events.find(ev => ev.type === 'up');
+    expect(up?.reason).toBe('lost');
+    expect(up!.x).toBeCloseTo(last.x, 6);
+    expect(up!.y).toBeCloseTo(last.y, 6);
+  });
+
+  it('marks a normal finger release as a release', () => {
+    const s = sim();
+    for (let i = 0; i < 30; i++) s.step([R(0.9)]);
+    for (let i = 0; i < 15; i++) s.step([R(0.1)]);
+    let up: GestureEvent | undefined;
+    for (let i = 0; i < 15 && !up; i++) up = s.step([R(0.9)]).events.find(ev => ev.type === 'up');
+    expect(up?.reason).toBe('release');
+  });
+});
